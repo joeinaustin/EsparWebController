@@ -260,6 +260,8 @@ state is seen within 30 seconds, it sends one fallback initialization burst.
 
 The private GitHub repository is
 `https://github.com/joeinaustin/EsparWebController`. On each computer:
+See [SETUP_ON_ANOTHER_PC.md](SETUP_ON_ANOTHER_PC.md) for step-by-step Windows
+clone, local credentials, and VS Code instructions.
 
 1. Install Git for Windows and sign in to the same GitHub account from VS Code
    (Accounts menu). Do not put a password or access token in the repository or
