@@ -8,14 +8,15 @@ access point and communicates with the heater through an MCP2515 CAN module.
 This sketch expects an **MCP2515 CAN controller** connected over SPI. A board
 containing only a TJA1050 transceiver is not an MCP2515 board and will not work
 with this firmware. Default SPI pins in `hardware_config.h` are for a typical
-ESP32 Dev Module:
+ESP32-C3 SuperMini:
 
-| ESP32 Dev Module | Direction | MCP2515 module |
+| ESP32-C3 SuperMini | Direction | MCP2515 module |
 | --- | --- | --- |
-| GPIO 18 (SCK) | ESP32 to module | SCK |
-| GPIO 19 (MISO) | Module to ESP32 | SO |
-| GPIO 23 (MOSI) | ESP32 to module | SI |
-| GPIO 5 (CS) | ESP32 to module | CS |
+| GPIO 4 (SCK) | ESP32 to module | SCK |
+| GPIO 5 (MISO) | Module to ESP32 | SO |
+| GPIO 6 (MOSI) | ESP32 to module | SI |
+| GPIO 10 (CS) | ESP32 to module | CS |
+| GPIO 1 (INT) | Module to ESP32 | INT |
 | GND | Common reference | GND |
 | CANH / CANL | CAN bus | Heater CANH / CANL |
 
@@ -25,7 +26,7 @@ the heater and every other node on this bus must use the same bitrate. Changing
 `CAN_CRYSTAL` changes only the MCP2515 oscillator setting, not the bus bitrate.
 Set `CAN_CRYSTAL` in that file to
 `MCP_8MHZ` or `MCP_16MHZ` to match the oscillator marking on the MCP2515 board;
-the current default is 16 MHz. The module oscillator frequency cannot be
+the current default is 8 MHz. The module oscillator frequency cannot be
 detected automatically, and the wrong setting prevents reliable CAN
 communication.
 
@@ -43,17 +44,17 @@ the signal voltage.
 For a module whose MCP2515/SPI logic is powered at **5 V** and has no built-in
 conversion:
 
-* **MISO (module SO to ESP32 GPIO 19):** this is the one SPI signal driven by
+* **MISO (module SO to ESP32 GPIO 5):** this is the one SPI signal driven by
   the module toward the ESP32. If SO is a 5 V output, use a divider at the
-  ESP32 end: connect SO through a **1 kOhm series resistor** to the GPIO 19
+  ESP32 end: connect SO through a **1 kOhm series resistor** to the GPIO 5
   node, and connect a **1.5 kOhm resistor** from that node to GND. Connect
-  GPIO 19 to the resistor junction. With a 5 V SO high level this gives about
+  GPIO 5 to the resistor junction. With a 5 V SO high level this gives about
   3.0 V at the ESP32; with a 5.25 V high level it gives about 3.15 V. The
   module and ESP32 must share GND. Use this divider only when the module's SO
   high level is confirmed to be 5 V; a divider on a 3.3 V SO signal can make
   the ESP32's high level too low.
-* **SCK (GPIO 18 to module SCK), MOSI (GPIO 23 to module SI), and CS
-  (GPIO 5 to module CS):** these are ESP32 outputs. A resistor divider cannot
+* **SCK (GPIO 4 to module SCK), MOSI (GPIO 6 to module SI), and CS
+  (GPIO 10 to module CS):** these are ESP32 outputs. A resistor divider cannot
   raise their 3.3 V highs to a valid 5 V logic high, and a pull-up to 5 V can
   feed unsafe voltage back into the ESP32. For a 5 V MCP2515, use a
   3.3-to-5 V buffer such as a **74AHCT125** (three channels, powered from the
@@ -243,7 +244,7 @@ heater fault or defeat a safety interlock as a test.
 3. If this is a fresh clone, copy `secrets.example.h` to `secrets.h`, then set
    your own AP name and WPA2 password in `secrets.h`. The real `secrets.h` is
    intentionally excluded from Git; never commit Wi-Fi credentials.
-4. Select an ESP32 Dev Module-compatible board and upload the sketch.
+4. Select **ESP32C3 Dev Module** (or the closest ESP32-C3 board entry) and upload the sketch.
 5. Connect a phone or computer to the configured AP and browse to the address
    printed in the Serial Monitor (normally `http://192.168.4.1/`).
 

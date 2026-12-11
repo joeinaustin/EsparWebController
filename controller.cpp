@@ -705,6 +705,7 @@ bool validApCredentials() {
 
 void startCan() {
   SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
+  pinMode(CAN_INT_PIN, INPUT_PULLUP);
 
   MCP2515::ERROR result = canController.reset();
   if (result != MCP2515::ERROR_OK) {
@@ -745,9 +746,9 @@ void setup() {
   started_at_ms = millis();
   char boot_message[128];
   snprintf(boot_message, sizeof(boot_message),
-           "Boot; CAN=500 kbps MCP2515_crystal=%u MHz SPI(SCK=%u MISO=%u MOSI=%u CS=%u)",
+           "Boot; CAN=500 kbps MCP2515_crystal=%u MHz SPI(SCK=%u MISO=%u MOSI=%u CS=%u INT=%u)",
            CAN_CRYSTAL == MCP_8MHZ ? 8 : 16,
-           CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
+           CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN, CAN_INT_PIN);
   appendWebLog("INFO", boot_message);
 
   if (!validApCredentials()) {
