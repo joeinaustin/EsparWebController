@@ -1,0 +1,67 @@
+ESP32-C3 + SN74AHCT125N + MCP2515 WIRING
+
+Power off before wiring.
+
+SPI SIGNALS
+
+ESP32-C3 GPIO4 (SCK)  -> SN74AHCT125N pin 2 (1A)
+SN74AHCT125N pin 3 (1Y) -> MCP2515 SCK
+
+ESP32-C3 GPIO6 (MOSI) -> SN74AHCT125N pin 5 (2A)
+SN74AHCT125N pin 6 (2Y) -> MCP2515 SI / MOSI
+
+ESP32-C3 GPIO10 (CS) -> SN74AHCT125N pin 9 (3A)
+SN74AHCT125N pin 8 (3Y) -> MCP2515 CS
+
+MCP2515 SO / MISO -> 1 kOhm resistor -> junction -> ESP32-C3 GPIO5 (MISO)
+                                      |
+                                    1.5 kOhm
+                                      |
+                                     GND
+
+This resistor divider reduces the MCP2515's 5 V SO output to about 3 V
+for the ESP32-C3 input.
+
+SN74AHCT125N DIP-14 PINOUT
+
+View from above, notch at the top:
+
+             +---------U---------+
+  /1OE   1   |                   |  14  VCC
+  1A     2   |                   |  13  /4OE
+  1Y     3   |                   |  12  4A
+  /2OE   4   |                   |  11  4Y
+  2A     5   |                   |  10  /3OE
+  2Y     6   |                   |   9  3A
+  GND    7   |                   |   8  3Y
+             +-------------------+
+
+Connect pins 1, 4, and 10 (/OE) to GND to enable the three SPI buffers.
+Connect pin 14 (VCC) to 5 V and pin 7 (GND) to common ground.
+Place a 0.1 uF capacitor between pins 14 and 7, close to the chip.
+
+Unused fourth buffer:
+  Pin 13 (/4OE) -> 5 V (disable the buffer)
+  Pin 12 (4A)   -> GND
+  Pin 11 (4Y)   -> not connected
+
+Recommended idle-state resistors:
+  10 kOhm from pin 2 (1A / SCK input) to GND
+  10 kOhm from pin 5 (2A / MOSI input) to GND
+  10 kOhm from pin 9 (3A / CS input) to ESP32-C3 3.3 V
+
+POWER AND OTHER CONNECTIONS
+
+Power the SN74AHCT125N pin 14 and MCP2515 module VCC from the same 5 V rail.
+When the ESP32-C3 is powered by USB, its 5 V/VBUS pin can supply this rail
+if the USB supply has sufficient capacity. Do not connect a separate 5 V
+supply to the same 5 V rail.
+
+Connect ESP32-C3 GND, SN74AHCT125N pin 7, and MCP2515 GND together.
+The AHCT125 runs at 5 V; its inputs accept the ESP32-C3's 3.3 V logic
+outputs, and its outputs drive the MCP2515 SPI inputs at 5 V.
+
+Leave MCP2515 INT disconnected for the current polling firmware.
+CANH and CANL are not needed for an SPI test. When connecting to the heater
+CAN pair, connect H to H and L to L. Do not add termination unless required
+by the bus wiring.

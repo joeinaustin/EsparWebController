@@ -244,8 +244,13 @@ heater fault or defeat a safety interlock as a test.
 3. If this is a fresh clone, copy `secrets.example.h` to `secrets.h`, then set
    your own AP name and WPA2 password in `secrets.h`. The real `secrets.h` is
    intentionally excluded from Git; never commit Wi-Fi credentials.
-4. Select **ESP32C3 Dev Module** (or the closest ESP32-C3 board entry) and upload the sketch.
-5. Connect a phone or computer to the configured AP and browse to the address
+4. Select **ESP32C3 Dev Module** (or the closest ESP32-C3 board entry), enable
+   **USB CDC On Boot**, and upload the sketch. For a PlatformIO build, USB CDC
+   on boot is enabled by `platformio.ini`.
+5. Open the Serial Monitor at **115200 baud** using the board's USB serial
+   port, then press reset to see startup messages. The firmware waits up to
+   three seconds for the monitor before continuing startup. Connect a phone or
+   computer to the configured AP and browse to the address
    printed in the Serial Monitor (normally `http://192.168.4.1/`).
 
 ## PlatformIO

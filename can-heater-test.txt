@@ -1,0 +1,81 @@
+CAN / HEATER TEST HANDOFF
+Updated: 2026-12-13
+
+PROJECT
+
+Repository: joeinaustin/EsparWebController
+Branch: main
+Target: ESP32-C3 SuperMini with a 5 V MCP2515/TJA1050 module
+
+CURRENT HARDWARE CONFIGURATION
+
+- MCP2515 module has an 8 MHz crystal; firmware is configured for MCP_8MHZ.
+- ESP32-C3 SPI pins: SCK GPIO4, MISO GPIO5, MOSI GPIO6, CS GPIO10.
+- INT is GPIO1 in firmware, but the current firmware polls; INT can remain
+  disconnected.
+- Use the SN74AHCT125N to buffer ESP32-C3 SCK, MOSI, and CS up to 5 V.
+- MCP2515 SO to ESP32-C3 GPIO5 uses a divider: 1 kOhm series from SO to the
+  GPIO5 junction, then 1.5 kOhm from that junction to GND.
+- Power the AHCT125 and MCP2515 from 5 V and share GND with the ESP32-C3.
+- CANH/CANL have been disconnected during SPI bring-up.
+- See SN74AHCT125_Wiring.txt for the full IC pinout and wiring.
+
+RECENT TEST RESULTS
+
+- The PlatformIO firmware built successfully with:
+    python -m platformio run
+- It uploaded successfully to the ESP32-C3 on COM10 on the original computer.
+  COM port numbers can differ on another computer.
+- Serial is 115200 baud. After the AHCT125 was installed, the capture showed
+  repeated "CAN transmit failed: tx_queue_full" messages. No fresh startup
+  banner was captured, so confirm the initialization result from the web page
+  or by capturing serial while resetting the ESP32-C3.
+- CANH/CANL were disconnected during that capture. With no CAN node to
+  acknowledge transmissions, MCP2515 transmit buffers may stay busy and the
+  firmware transmit queue can fill. This alone does not mean SPI failed.
+- The standalone ATtiny88 test previously showed its one-pulse SPI-OK pattern
+  with the MCP2515 module, before the ESP32-C3/AHCT125 test.
+
+NEXT TEST: WEB PAGE
+
+1. Make sure local secrets.h exists and contains a unique AP SSID and WPA2
+   password. secrets.h is intentionally excluded from Git; do not commit it.
+   On a fresh clone, copy secrets.example.h to secrets.h and configure it.
+2. Power the controller and connect a phone or computer to its Wi-Fi AP.
+3. Open http://192.168.4.1/ .
+4. The Controller row starts at "Listening" briefly. "Waiting for heater"
+   means MCP2515 initialization succeeded but no heater status has been seen.
+   "CAN unavailable" means MCP2515 initialization failed; open the
+   diagnostic/failure log and look for reset, bitrate, or normal-mode errors.
+5. With CANH/CANL disconnected, the Heater may show offline, Last status may
+   remain "--", and CAN TX errors may increase. This is expected for a bus
+   with no node to acknowledge frames.
+6. With the heater CAN bus connected and communicating, Heater should lose
+   the offline label and Last status should show received bytes. "Ready" means
+   the controller received three consecutive valid IDLE status frames.
+   Check the fault byte before attempting heater controls.
+
+BUILD / UPLOAD / SERIAL ON ANOTHER COMPUTER
+
+- Clone or pull the shared repository.
+- Install PlatformIO Core or the PlatformIO VS Code extension.
+- Check Device Manager for the ESP32-C3's serial port; do not assume COM10.
+- Build:
+    python -m platformio run
+- Upload (replace COMx with the detected port):
+    python -m platformio run -t upload --upload-port COMx
+- Open a 115200 baud serial monitor and reset the ESP32-C3 to capture startup.
+- The expected startup evidence for a successful MCP2515 initialization is:
+    MCP2515 ready at 500 kbps with 8 MHz oscillator
+    Web server ready; startup complete
+
+SAFETY / WIRING NOTES
+
+- Do not connect ESP32-C3 GPIOs directly to the 5 V module's SCK, SI, or CS.
+- Keep the SO divider only on the MCP2515 SO-to-GPIO5 path.
+- CANH/CANL are not required for the SPI initialization test.
+- Do not add a CAN terminator unless the bus layout requires it.
+- Keep the ESP32-C3 disconnected from the MCP2515 when using the 5 V ATtiny88
+  SPI test host.
+- For combustion-heater operation, use safe exhaust ventilation and an
+  independent way to cut heater power; never leave it unattended.

@@ -14,6 +14,7 @@ namespace {
 
 constexpr uint8_t CAN_TX_QUEUE_CAPACITY = 32;
 constexpr uint32_t CAN_SPI_CLOCK_HZ = 10000000;
+constexpr uint32_t SERIAL_CONNECT_WAIT_MS = 3000;
 constexpr uint32_t LISTEN_ONLY_MS = 2000;
 constexpr uint32_t INIT_FALLBACK_DELAY_MS = 30000;
 constexpr uint32_t HEARTBEAT_INTERVAL_MS = 100;
@@ -704,6 +705,8 @@ bool validApCredentials() {
 }
 
 void startCan() {
+  Serial.printf("Initializing MCP2515 SPI (SCK=%u MISO=%u MOSI=%u CS=%u INT=%u)...\n",
+                CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN, CAN_INT_PIN);
   SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
   pinMode(CAN_INT_PIN, INPUT_PULLUP);
 
@@ -743,6 +746,13 @@ void startCan() {
 
 void setup() {
   Serial.begin(115200);
+  const uint32_t serial_wait_started_ms = millis();
+  while (!Serial && millis() - serial_wait_started_ms < SERIAL_CONNECT_WAIT_MS) {
+    delay(10);
+  }
+  Serial.println("Espar Web Controller booting (115200 baud)");
+  Serial.flush();
+
   started_at_ms = millis();
   char boot_message[128];
   snprintf(boot_message, sizeof(boot_message),
@@ -750,6 +760,7 @@ void setup() {
            CAN_CRYSTAL == MCP_8MHZ ? 8 : 16,
            CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN, CAN_INT_PIN);
   appendWebLog("INFO", boot_message);
+  Serial.println(boot_message);
 
   if (!validApCredentials()) {
     Serial.println("Invalid AP credentials. Set a unique SSID and WPA2 password in secrets.h.");
@@ -757,6 +768,7 @@ void setup() {
     while (true) delay(1000);
   }
 
+  Serial.println("Starting Wi-Fi access point...");
   WiFi.mode(WIFI_AP);
   if (!WiFi.softAP(AP_SSID, AP_PASSWORD)) {
     Serial.println("Wi-Fi access point failed to start");
@@ -785,6 +797,7 @@ void setup() {
     sendJsonError(404, "Not found.");
   });
   server.begin();
+  Serial.println("Web server ready; startup complete");
 
   last_heartbeat_ms = millis();
   last_command_ms = millis();
