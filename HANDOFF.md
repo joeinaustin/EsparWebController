@@ -77,18 +77,38 @@ Web server ready; startup complete
 ### Before starting on a computer
 
 1. Finish or safely pause work on the previous computer.
-2. On this computer, open the repository and run:
+2. If this computer has never had the repository, clone it once:
 
    ```powershell
-   git switch main
-   git pull --ff-only origin main
-   git status --short --branch
+   git clone https://github.com/joeinaustin/EsparWebController.git
    ```
 
-3. Read this `HANDOFF.md` and the relevant project notes before changing
+   Open the cloned folder in VS Code.
+3. For each update, say **"update from GitHub"** to Copilot or run this from
+   the repository:
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\update-from-github.ps1
+   ```
+
+   The updater checks that this is the correct repository and that there are
+   no uncommitted changes, fetches from `origin`, switches to `main`, and
+   fast-forwards it. If it refuses, resolve the reported local-work issue
+   without discarding changes.
+4. Read this `HANDOFF.md` and the relevant project notes before changing
    hardware or code.
-4. Recreate local `secrets.h` if needed. Do not copy it into Git.
-5. Check the actual USB serial port; do not assume it is COM10.
+5. Recreate local `secrets.h` if needed. Do not copy it into Git.
+6. Check the actual USB serial port; do not assume it is COM10.
+
+   Manual equivalent if the updater script is unavailable:
+
+   ```powershell
+   git status --short --branch
+   # Continue only if the working tree is clean.
+   git fetch origin
+   git switch main
+   git pull --ff-only origin main
+   ```
 
 ### Before switching away
 
@@ -118,6 +138,8 @@ Web server ready; startup complete
 - [CAN heater test notes](./can-heater-test.txt)
 - [SN74AHCT125N wiring guide](./SN74AHCT125_Wiring.txt)
 - [README setup and safety guidance](./README.md)
+- [Copilot repository instructions](./.github/copilot-instructions.md)
+- [Safe GitHub updater](./scripts/update-from-github.ps1)
 
 ## Update history
 
@@ -125,3 +147,5 @@ Web server ready; startup complete
   uploaded after the SN74AHCT125N was wired. Serial showed repeated
   `tx_queue_full` while CANH/CANL were disconnected; web-page confirmation is
   still pending.
+- **2026-12-13:** Added the shared "update from GitHub" Copilot workflow and a
+  safe updater script for clean, fast-forward-only computer handoffs.
