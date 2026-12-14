@@ -1,8 +1,13 @@
 # Espar Web Controller
 
-This Arduino-ESP32 sketch hosts a read-only heater CAN monitor on the ESP32's
-Wi-Fi access point. The current firmware keeps the MCP2515 in listen-only mode
-and does not transmit or acknowledge CAN frames.
+This Arduino-ESP32 sketch hosts a CAN monitor and manually stepped packet test
+on the ESP32's Wi-Fi access point. It boots in normal one-shot mode, which can
+ACK received traffic but disables automatic retransmission. It sends no CAN
+data frames at boot. The web page sends a fixed legacy startup sequence one
+frame at a time; each packet pauses for review and explicit approval before
+the next. The USB serial console also offers one allowlisted, guarded,
+60-second fan-only test; it does not offer heat/start commands or arbitrary
+CAN writes.
 
 ## Hardware
 
@@ -77,9 +82,8 @@ Connect to the configured ESP32 access point and open the URL printed in the
 Serial Monitor (normally `http://192.168.4.1/`). The page refreshes its status
 about once per second.
 
-* **Controller:** shows whether MCP2515 setup failed or the interface is
-  listening. `Read-only capture` means the frame capture is active; starting
-  or stopping capture never changes the MCP2515 listen-only mode.
+* **Controller / CAN mode:** shows whether MCP2515 setup failed and whether it
+  is in normal one-shot ACK mode or listen-only after the test is stopped.
 * **Heater:** shows the decoded state (`UNKNOWN`, `STARTUP`, `IDLE`, `HEATING`,
   `FAN`, `STOPPING`, `FAULT`, or `COOLDOWN`), its hexadecimal state byte, and
   `offline` when no heater frame has arrived recently.
@@ -87,16 +91,38 @@ about once per second.
   is a protocol status, not an independent flame sensor.
 * **Fault byte:** shows the fault byte from CAN ID `0x2C4`, data byte 3.
   `0x00` is no reported fault. Nonzero values are displayed for diagnosis;
-  this read-only firmware does not send controls or clear heater faults.
+  the firmware does not send heater controls or clear heater faults.
 * **Last status:** displays the raw bytes of the most recently received
   `0x2C4` status frame. `--` means no such frame has been received yet.
-* **Read-only CAN monitor:** click **Start / clear read-only capture** to
-  record incoming frames. It shows the cumulative frame count and newest 16
-  frames with timestamp, ID, DLC, and data. **Stop capture** stops recording;
-  the MCP2515 remains in listen-only mode. The OEM controller may remain
-  attached during this read-only test.
-* **Transmit testing:** not enabled in the current firmware. There are no
-  heater-control buttons or automatic startup/fallback messages.
+* **CAN monitor:** records incoming frames from startup and displays the total
+  count and newest 16 frames with timestamp, ID, DLC, and data.
+* **Manual packet test:** with the OEM controller disconnected, click
+  **Send next packet** or send `NEXT` over USB serial to attempt one standard
+  CAN frame. The sequence follows the legacy startup order: heartbeat `0x60D`,
+  OFF command `0x54`, configuration frames `0x55`–`0x57`, then four `0x65`
+  status frames. After each attempt the next packet is blocked until the
+  previous result is reviewed and **Allow next packet** is clicked or
+  `CONTINUE` is sent over serial. `CONTINUE` only unlocks the following step;
+  it does not transmit. Serial commands are uppercase and newline-terminated:
+  `HELP`, `STATUS`, `READ`, `HEARTBEAT`, `FAN`, `FANOFF`, `NEXT`, `CONTINUE`,
+  and `STOP`. `READ` prints the newest received CAN frames. `HEARTBEAT` sends
+  only the allowlisted `0x60D` frame. `FAN` starts the separately guarded
+  fan-only test, and `FANOFF` stops it; the web **Stop and return to
+  listen-only** button and serial `STOP` also stop active transmissions.
+  One-shot mode disables automatic retransmission; a send result is not proof
+  of a CAN ACK or heater response. The fixed packet sequence itself contains
+  no fan, heat, or fallback initialization packets.
+* **Fan-only test:** send serial `FAN` only after `STATUS` reports
+  `connected=true`, `idleReady=true`, IDLE state, and fault `0x00`. The test
+  also checks for communication loss, unexpected heater states, faults, and
+  cooldown while running. It sends only the allowlisted heartbeat, fan command
+  group (`0x54`–`0x57`), and periodic `0x65` status frames. It stops after
+  60 seconds, sends an OFF group for up to 2 seconds, then returns the MCP2515
+  to listen-only. `FANOFF` or `STOP` starts that same bounded OFF phase
+  immediately. A TX error triggers one final OFF attempt and listen-only
+  cleanup; inspect the reported error rather than assuming the OFF was
+  acknowledged. After returning to listen-only, reset the ESP32 before another
+  test. No heat/start command or arbitrary CAN ID/payload is available.
 * **Diagnostic / failure log:** use the link below the monitor to open the
   separate `/log` page. It shows a plain-text, copyable event log; use **Copy
   log** or select the text and copy it manually. **Refresh log** fetches the
@@ -106,7 +132,7 @@ The log is kept in RAM and is cleared by reset or power loss. It retains the
 newest 64 events; if it fills, it drops the oldest entries and marks the log as
 truncated. Timestamps are seconds since boot, not wall-clock time. It does not
 include Wi-Fi credentials. Captured raw CAN frames are kept separately in a
-16-frame RAM buffer and are cleared when capture restarts or the ESP32 resets.
+16-frame RAM buffer and are cleared when the ESP32 resets.
 
 ## Failure reporting and limitations
 
@@ -115,26 +141,32 @@ reports:
 
 * Invalid AP credentials or AP startup failure. These stop setup; correct
   `secrets.h` and restart.
-* MCP2515 reset, bitrate configuration, or listen-only mode failures. The AP
+* MCP2515 reset, bitrate configuration, or normal one-shot mode failures. The AP
   and page may still run, but the page reports `CAN unavailable`.
-* Successful MCP2515 startup in listen-only mode. No CAN frames are
-  transmitted or acknowledged by the ESP32.
+* Successful MCP2515 startup in normal one-shot mode. Incoming valid frames
+  can be acknowledged; no data frames are sent automatically.
 * Changed, nonzero MCP2515 CAN error flags, including receive overruns.
-* Heater status changes and read-only capture start/stop events. The monitor
+* Heater status changes and manual packet-test events. The monitor
   page keeps the newest 16 raw frames for inspection; the diagnostic log keeps
   the newest 64 events.
-* Any legacy `/api/control` request is rejected with HTTP 409 because
-  transmission is disabled.
+* Any `/api/control` heater-control request is rejected with HTTP 409. CAN
+  transmission is limited to the fixed manual sequence and the guarded
+  fan-test allowlist.
 
 The browser shows `Connection lost` if it cannot fetch status. If AP startup
 fails, the web log cannot be reached; use Serial Monitor for that failure.
 
 ## Test plan
 
-This firmware is a **read-only CAN monitor**. It does not send heater commands
-or acknowledge frames. During this read-only test, the OEM controller may stay
-connected. Any later transmit test must be separately implemented and manually
-authorized; disconnect the OEM controller before enabling ESP32 transmission.
+The firmware boots in **normal one-shot mode** and sends no data frames until a
+manual button press. The OEM controller must be disconnected for the packet
+sequence. Each frame is attempted once, then the UI blocks the next frame until
+the result is reviewed and explicitly allowed. The stop button returns the
+MCP2515 to listen-only mode. The fixed sequence is limited to the legacy
+startup heartbeat, OFF/configuration frames, and the first status burst;
+heater-start commands and fallback initialization packets are excluded.
+The separate serial `FAN` command is a guarded, 60-second fan-only test; it is
+not part of that packet sequence and cannot request heat/start.
 The ESP32 currently hosts its own Wi-Fi AP (`Espar-Heater`); it is not
 configured to join a private Wi-Fi network. A read-only capture with the OEM
 controller attached on 2026-12-14 confirmed receipt of `0x2C4` startup then
@@ -142,8 +174,7 @@ idle status frames with a zero fault byte. The capture also reported RX0
 receive-buffer overflows, so the saved serial transcript may omit frames and
 is not a complete lossless bus trace; see
 [the capture report](./captures/read-only-can-oem-startup-2026-12-14-session-2.txt).
-Review the overrun before treating this as a complete traffic baseline or
-proceeding to any future transmit test.
+This historical capture is not a reason to run another listen-only test.
 For any eventual heater operation, follow the heater manufacturer's safety
 instructions, use safe outdoor exhaust routing and ventilation, remain in
 attendance, and have an independent means of stopping/cutting heater power.
@@ -167,46 +198,56 @@ attendance, and have an independent means of stopping/cutting heater power.
      `esp32_mcp2515` PlatformIO environment.
    * Set a unique AP SSID and WPA2 password in the existing `secrets.h`.
      Select the correct ESP32 board and upload.
-   * Open Serial Monitor at 115200 baud. Confirm `AP started` and the printed
-     URL. Confirm the MCP2515 reports ready in listen-only mode at the
-     expected bitrate and oscillator. If credentials are invalid or AP/CAN
-     initialization fails, use the Serial error to correct the cause.
-3. **Run the read-only capture**
-   * Do not change wiring, switch the PC's Wi-Fi, or start capture until the
-     user confirms the CANH/CANL connection and says the setup is ready.
-   * After that confirmation, join the PC to the ESP32 AP and load the printed
-     URL. The user can enter the local AP password if Windows prompts. This
-     temporarily disconnects the PC from its current Wi-Fi network; check the
-     signal and page connectivity before proceeding.
-   * Confirm the page loads and refreshes; the status should update about once
-     per second.
-   * Confirm the page says listen-only and that transmit controls are absent.
-     The OEM controller may remain connected.
-   * Click **Start / clear read-only capture**. Watch the cumulative frame
-     count and latest raw frames (ID, DLC, bytes, timestamp). Click **Stop
-     capture** to stop recording; the MCP2515 remains in listen-only mode.
-   * Open **View diagnostic / failure log**. Confirm it shows the boot
-     configuration and read-only mode. Test **Refresh log**, then **Copy log**.
-   * If a frame arrives, `0x2C4` populates the decoded heater state and fault
-     byte. The raw monitor also shows all other received standard, extended,
-     and remote frames. `--` and an empty frame list mean no frame was captured
-     during the session, not that transmission works.
-4. **Interpret the capture**
-   * If no frames arrive, check CANH/CANL polarity, common ground, module
-     power, bitrate, oscillator setting, and bus termination. The ESP32's
-     listen-only mode does not acknowledge frames; other active CAN nodes
-     must be present for normal bus traffic.
-   * Do not use the monitor to operate the heater. Fan, heat, startup-probe,
-     periodic control, and fallback-init transmissions are not present in
-     this firmware. A staged transmit workflow is not enabled yet.
-5. **Final acceptance**
-   * Confirm stable AP access, MCP2515 listen-only startup, captured frames
-     when bus traffic is present, and no unexpected resets.
-   * If anything is unexpected, copy the diagnostic log and raw frames before
-     resetting or powering down. Both buffers are cleared on reboot; starting
-     a new capture clears its frame buffer.
-   * Record the module type, oscillator setting, wiring/level-shifting used,
-     Serial errors, and observed frame IDs/data.
+   * Keep heater power off during firmware upload. Open Serial Monitor at
+     115200 baud. Confirm `AP started`, the printed URL, and that the MCP2515
+     reports normal one-shot mode at the expected bitrate and oscillator.
+     No data frame should be sent at startup.
+3. **Prepare the manual test**
+   * Keep the OEM controller disconnected. Join a phone to the ESP32 AP and
+     load the printed URL, or use the USB serial commands from the PC. The PC
+     can remain on its internet-connected Wi-Fi while controlling the test
+     through USB serial.
+   * Confirm the page reports one-shot ACK mode, CAN ready, and the initial
+     heartbeat as the next packet. The monitor captures incoming traffic from
+     boot.
+   * Power the heater only after firmware, AP, and CAN readiness are confirmed.
+4. **Step through the fixed packet sequence**
+   * Send `NEXT` once in Serial Monitor (115200 baud, newline line ending), or
+     click **Send next packet** once. Inspect the serial output and web monitor
+     for the TX attempt, incoming frames, status changes, and CAN error flags.
+     An MCP2515 send result is not proof of a CAN ACK or heater response.
+   * Evaluate the response before sending `CONTINUE` or clicking **Allow next
+     packet**. This only unlocks the following step; it sends nothing. Then
+     send `NEXT` or click **Send next packet** once. Repeat only when the
+     observed result supports continuing. `STATUS` prints the current state;
+     `STOP` returns the MCP2515 to listen-only mode.
+   * The ordered frames are one heartbeat (`0x60D`), one OFF command
+     (`0x54`), configuration A/B/C (`0x55`, `0x56`, `0x57`), and four
+     manually spaced copies of the first `0x65` status-burst frame. The room
+     word is taken from a valid received `0x2C4` frame, or defaults to
+     `0xFFFE`.
+   * If a send error, heater fault, unexpected state, or unexplained bus error
+     occurs, do not allow the next step. Use **Stop and return to listen-only**
+     and inspect the log and captured frames. The sequence has no automatic
+     retries or progression.
+5. **Run the fan-only test only when specifically intended**
+   * Confirm safe exhaust ventilation, remain in attendance, and keep an
+     independent way to cut heater power. Keep the OEM controller
+     disconnected.
+   * Send `STATUS`. If status traffic needs waking, send `HEARTBEAT` once,
+     then wait for `connected=true`, `idleReady=true`, IDLE, and fault `0x00`.
+     If those conditions are not met, do not send `FAN`.
+   * Send `FAN` once. Watch `STATUS`, the CAN monitor, and error flags. Send
+     `FANOFF` or `STOP` to end early; otherwise the test stops at 60 seconds.
+     The controller sends OFF for up to 2 seconds and returns to listen-only.
+     A missing status response, unexpected state, fault, or TX error also
+     aborts the test. Do not interpret an MCP2515 send result as CAN ACK or
+     proof that the heater acted on the command.
+6. **Finish and preserve results**
+   * Ensure the fan test is inactive and the MCP2515 is in listen-only mode.
+   * Copy the diagnostic log and record the raw frame output before reset;
+     the buffers are cleared on reboot. Record the module, oscillator,
+     wiring/level-shifting, and observed TX/RX IDs and data.
 
 ## Arduino IDE
 
@@ -223,15 +264,17 @@ attendance, and have an independent means of stopping/cutting heater power.
    three seconds for the monitor before continuing startup. Connect a phone or
    computer to the configured AP and browse to the address
    printed in the Serial Monitor (normally `http://192.168.4.1/`).
+   Set the monitor line ending to **Newline** to send `HELP`, `STATUS`, `NEXT`,
+   `CONTINUE`, or `STOP`. `NEXT` sends at most one packet and requires a
+   separate `CONTINUE` before another packet can be attempted.
 
 ## PlatformIO
 
 The `esp32_mcp2515` environment in `platformio.ini` declares the MCP2515 library
 dependency. Build from this directory with `pio run`.
 
-The firmware starts the MCP2515 in listen-only mode and never sends or
-acknowledges CAN frames. The web page's read-only capture can be started and
-stopped manually. Staged transmit testing is not currently enabled.
+The firmware starts the MCP2515 in normal one-shot mode and only sends frames
+when the fixed manual packet sequence is advanced through the web page.
 
 ## Sharing and syncing between computers
 

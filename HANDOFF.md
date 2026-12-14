@@ -4,7 +4,7 @@
 computers. Read it before starting, update it before switching computers, and
 push the update to `main`.
 
-- Last updated: 2026-12-13
+- Last updated: 2026-12-14
 - Repository: `joeinaustin/EsparWebController`
 - Branch: `main`
 
@@ -33,14 +33,44 @@ push the update to `main`.
 - The reset capture also showed `ERROR_FAILTX`, CAN error flags `0x0B`, and
   `tx_queue_full`. With CANH/CANL disconnected, no CAN node can acknowledge
   transmissions; these errors do not indicate an SPI failure.
-- The production firmware has now been replaced with a read-only monitor.
-  Serial on COM17 confirmed MCP2515 listen-only mode at 500 kbit/s / 8 MHz
-  and `Web server ready; startup complete`. It explicitly reports that no
-  CAN frames will be transmitted or acknowledged.
-- The read-only monitor UI captures the newest 16 raw frames and logs received
-  frames to USB Serial only while capture is active. The ESP32 CANH/CANL were
-  disconnected during flashing; the OEM controller may remain attached when
-  the ESP is connected for listen-only capture.
+- The prior firmware was a listen-only monitor with a manually started ACK-only
+  stage. That test produced no observed CAN frames while the heater was powered;
+  the user has asked to skip another listen-only test.
+- The current source uses normal one-shot ACK mode at boot, continuous frame
+  capture, and a fixed nine-packet startup sequence. It sends nothing at boot
+  and advances one packet only after separate review/approval. Web controls
+  remain available; newline-terminated USB serial commands are also supported:
+  `HELP`, `STATUS`, `NEXT`, `CONTINUE`, and `STOP`. `CONTINUE` only unlocks the
+  next step and cannot bypass a missing review.
+- On 2026-12-14, the serial-control firmware built and uploaded to COM17.
+  `HELP` and `STATUS` worked, and `CONTINUE` with no packet pending was
+  rejected. The new firmware then sent all nine sequence packets with separate
+  review gates. Each was accepted by the MCP2515 (not proof of CAN ACK).
+  Responses repeatedly showed STARTUP (`0x02`) then IDLE (`0x03`), fault
+  `0x00`; no HEATING state was observed. MCP2515 RX0 overflow `0x40` recurred,
+  so the frame capture is incomplete. Final `STOP` returned it to listen-only;
+  the manual run captured 976 frames and ended with no recent recognized
+  heater frame. The earlier two sends before the firmware reflash were not
+  captured; the reflash reset that sequence.
+- A second, faster run was done on 2026-12-14 without reflashing. The nine TX
+  attempts were issued over about 1.12 seconds, at offsets +0, +172, +269,
+  +324, +388, +471, +678, +896, and +1122 ms. The heater showed STARTUP then
+  IDLE, fault `0x00`, with no HEATING state. The MCP2515 accepted each packet;
+  RX0 overflow `0x40` occurred three times. It captured 109 frames (23 status
+  `0x2C4`, 40 presence `0x625`).
+- The fast run was not an exact legacy-timing reproduction. The legacy firmware
+  repeated heartbeat `0x60D` every 100 ms and sent the `0x54`/`0x55`–`0x57`
+  group every 200 ms; `0x65` frames were spaced 150 ms apart. This run sent
+  only one heartbeat and the `0x65` frames were about 207–226 ms apart. The
+  fast OFF frame also used the default room word `0xFFFE`; heater status had
+  not arrived before it was sent.
+- After the fast run, `STOP` returned to listen-only. The user reports heater
+  power is on, but the latest `STATUS` showed `connected=false`, `idleReady=false`,
+  and no recent CAN frames. Current physical bus/power condition should be
+  checked before another transmission.
+- The sequence contains the legacy heartbeat, an OFF command, three
+  configuration frames, and four copies of the first status-burst frame.
+  Fan/heat commands and the fallback initialization burst are excluded.
 - On 2026-12-14, the user connected the ESP32 CANH/CANL to the existing bus
   with the OEM controller attached and started the web capture from a phone.
   The phone reached the `Espar-Heater` AP at `http://192.168.4.1/`; this PC
@@ -58,8 +88,13 @@ push the update to `main`.
   `captures/read-only-can-oem-startup-2026-12-14-session-2.txt`. The first,
   shorter attempt is preserved separately as `session-1-partial`.
 - The ESP32 hosts its own `Espar-Heater` AP and is not configured to join the
-  private Wi-Fi network. The PC can remain on its private Wi-Fi if a phone or
-  second device connects to the ESP32 AP and starts capture.
+  private Wi-Fi network. USB serial now allows the internet-connected PC to
+  monitor and control the staged test without joining the ESP32 AP. The web
+  interface still requires a phone or second device connected to that AP.
+- The earlier Stage 1 firmware built and uploaded to COM17. The user manually
+  stopped that stage; the board was returned to listen-only before preparing
+  the packet test. The new firmware is now loaded and its startup is verified.
+  The ESP32 AP is at `http://192.168.4.1/`.
 - The web page and diagnostic log were reached after installing the AHCT125;
   the log reported the MCP2515 reset failure above.
 - The dual-CAN bridge is a future, separate project. Until then, keep testing
@@ -68,19 +103,23 @@ push the update to `main`.
 
 ## Next test
 
-The read-only OEM-attached test confirmed that the ESP32 receives and decodes
-heater status traffic, but the RX0 overflow flags mean the saved trace may be
-incomplete. Review or address receive-buffer overrun before treating this as a
-complete expected-traffic baseline.
+Both the slow and faster nine-packet runs ended with the heater in IDLE and
+fault `0x00`; the faster run did not produce HEATING. It was still not an exact
+legacy timing test because it sent only one heartbeat and the `0x65` spacing
+was longer than 150 ms. In addition, the fast OFF frame used the default room
+word because no `0x2C4` status had arrived yet. The user chose to leave the
+test stopped. The MCP2515 is in listen-only mode.
 
-No transmit tests are implemented in the current firmware. Before any future
-transmit series, define and approve each manual step separately, disconnect
-the OEM controller before enabling transmission, and stop after each step to
-inspect the response. Do not infer transmit readiness from this read-only test.
+Before any repeat, investigate why CAN traffic stopped while the user reports
+heater power on, and agree whether to implement a precise timed run with a
+repeating heartbeat. Keep the OEM controller disconnected; ensure safe exhaust
+ventilation and an independent heater power cutoff. RX0 overflow `0x40` still
+limits capture completeness. Do not transmit until the communication state and
+test timing are understood.
 
-No transmit stages or heater controls are enabled in this firmware. The ESP32
-currently hosts its own AP; joining the user's private Wi-Fi network is not
-implemented.
+The read-only capture with the OEM attached recorded repeated RX0 overflows
+and is not lossless. The ESP32 still hosts its own AP and does not join the
+user's private Wi-Fi network.
 
 The Wi-Fi access-point settings are local in `secrets.h`. On a new computer,
 copy `secrets.example.h` to `secrets.h` and configure a unique SSID and WPA2
@@ -182,11 +221,11 @@ python -m platformio device monitor -p COMx -b 115200
 ```
 
 Replace `COMx` with the port shown by that computer's Device Manager. Open the
-serial monitor before pressing Reset to capture startup. Successful MCP2515
-initialization in the current read-only firmware should print:
+serial monitor before pressing Reset to capture startup. Successful MCP2515 initialization in the current manual packet-test firmware
+should print:
 
 ```text
-MCP2515 ready in listen-only mode at 500 kbps with 8 MHz oscillator; no frames will be transmitted or acknowledged
+MCP2515 ready in normal one-shot mode at 500 kbps with 8 MHz oscillator; incoming frames are ACKed, no data frame sent at startup
 Web server ready; startup complete
 ```
 
@@ -261,6 +300,15 @@ Web server ready; startup complete
 
 ## Update history
 
+- **2026-12-14:** Added newline-terminated USB serial controls for the fixed
+  packet-test sequence, built and uploaded to COM17, and verified the command
+  and review gates. Completed all nine packets with review between sends; the
+  heater stayed IDLE with fault `0x00`, but recurring RX0 overflow `0x40` made
+  the capture incomplete. A faster rerun completed in about 1.12 seconds, with
+  the same STARTUP-to-IDLE response and three RX0 overflows. It did not exactly
+  match legacy timing (single heartbeat, 207–226 ms `0x65` spacing). Stopped in
+  listen-only mode; the user reports heater power on, but serial shows no
+  recent heater frames. A precise timing test remains unresolved.
 - **2026-12-13:** Recorded Joe's preferred Git commit email in this handoff
   and configured it locally for this checkout.
 - **2026-12-13:** Recorded the future two-MCP 500/250 kbit/s CAN bridge plan,

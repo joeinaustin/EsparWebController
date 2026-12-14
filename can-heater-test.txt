@@ -1,5 +1,5 @@
 CAN / HEATER TEST HANDOFF
-Updated: 2026-12-13
+Updated: 2026-12-14
 
 PROJECT
 
@@ -86,41 +86,82 @@ or the OEM controller to be connected.
    Power off before changing wiring. The test restores the MCP2515 by resetting
    it after each run.
 
-READ-ONLY BUS CAPTURE PROCEDURE (REPEAT ONLY)
+PREVIOUS READ-ONLY BUS CAPTURE (HISTORICAL)
 
-The current firmware starts in MCP2515 listen-only mode and does not transmit
-or acknowledge CAN frames. The OEM controller may remain attached. For any
-repeat capture, do not change wiring, switch the PC's Wi-Fi, or start capture
-until the user confirms CANH/CANL are connected and the setup is ready.
+The saved OEM-attached capture is a historical reference, not a pending repeat
+test. It showed 0x2C4 STARTUP then IDLE status with fault byte 0x00, but also
+reported RX0 receive-buffer overflows. Treat it as incomplete; see the saved
+transcripts above. The user has explicitly asked to skip another listen-only
+test because no traffic was observed in the later heater-only ACK test.
 
-1. Make sure local secrets.h exists and contains a unique AP SSID and WPA2
-   password. secrets.h is intentionally excluded from Git; do not commit it.
-   On a fresh clone, copy secrets.example.h to secrets.h and configure it.
-2. The user should power down before connecting ESP32 CANH/CANL to the
-   existing bus and leave bus termination unchanged. Keep the OEM attached
-   for this listen-only test.
-3. After the user's go-ahead, connect this PC to the ESP32's "Espar-Heater"
-   AP, using its local password if Windows prompts. This temporarily leaves
-   the current "private" Wi-Fi network. Check signal/connectivity; if weak,
-   report it and coordinate with the user. Open http://192.168.4.1/ .
-4. Confirm the page reports listen-only mode, then click
-   **Start / clear read-only capture**. The frame count and newest raw frames
-   should update; stop capture manually when finished.
-5. With capture active, received frames also print to USB Serial at 115200
-   baud so they can be interpreted from COM17. `/api/control` rejects
-   transmit requests; staged transmit testing is not enabled.
+CURRENT MANUAL PACKET TEST
 
-The current ESP32 firmware hosts its own AP; joining the user's private Wi-Fi
-network is not implemented. If "connect the ESP32 to the private network" is
-intended to mean Wi-Fi station mode, confirm that requirement before changing
-the firmware or network design.
+The firmware is built and uploaded to COM17. It boots directly into MCP2515
+normal one-shot mode, ACKs incoming frames, and disables automatic
+retransmission. It sends no data packet at boot, captures incoming frames, and
+exposes a fixed, manually stepped sequence in the web page and USB serial.
+Newline-terminated serial commands are HELP, STATUS, NEXT, CONTINUE, and STOP.
+NEXT attempts one packet; CONTINUE only unlocks the following step after
+review. Startup previously verified CANCTRL=0x0F and CANSTAT=0x00. The
+autowp-mcp2515 1.3.1 helper reports a false ERROR_FAIL for one-shot mode, so
+firmware checks those hardware registers directly before reporting CAN ready.
+After the serial-control upload on 2026-12-14, STATUS confirmed one-shot mode,
+CAN ready, and step 1/9; CONTINUE with no pending review was correctly rejected.
+The first post-upload run sent all nine packets over serial, with review between
+sends. Each was accepted by the MCP2515 (not proof of CAN ACK). Received status
+repeatedly showed STARTUP (0x02) then IDLE (0x03), fault byte 0x00; no HEATING
+state was observed. MCP2515 error flag 0x40 (RX0 overflow) recurred, so the
+capture is incomplete. It captured 976 frames and ended with no recent
+recognized heater frame.
+
+A faster rerun followed without reflashing. The nine TX attempts occurred at
+approximately +0, +172, +269, +324, +388, +471, +678, +896, and +1122 ms.
+They were all accepted by the MCP2515. The heater again showed STARTUP then
+IDLE, fault 0x00, and no HEATING state. RX0 overflow 0x40 occurred three times;
+109 frames were captured (23 status 0x2C4 and 40 presence 0x625). The `0x65`
+frames were about 207–226 ms apart, not exactly 150 ms. The legacy firmware
+also repeated heartbeat 0x60D every 100 ms; this run sent only one heartbeat.
+The fast OFF packet used default room word 0xFFFE because no valid 0x2C4 status
+had arrived before step 2.
+
+After STOP, the MCP2515 was verified in listen-only mode. The user reports
+heater power is on, but the latest serial STATUS still showed connected=false,
+idleReady=false, and no recent CAN frames; the 109-frame count was unchanged.
+
+The fixed sequence follows the earlier controller startup path:
+
+1. Heartbeat: ID 0x60D, DLC 8, DATA 0D 10 82 B6 09 20 70 00.
+2. OFF command: ID 0x54, DLC 8. Payload is 00 00 FE FF followed by the
+   received room word in bytes 4-5; defaults to 0xFFFE if no valid room word
+   has been received.
+3. Configuration A: ID 0x55, DATA 10 27 00 00 00 00 00 00.
+4. Configuration B: ID 0x56, DATA 10 27 00 00 00 00 00 00.
+5. Configuration C: ID 0x57, DATA 00 00 FE FF FE FF 00 00.
+6-9. Four copies of the first status-burst frame: ID 0x65, DATA room-word low
+   byte, room-word high byte, 01 00 00 00 00 00.
+
+The 0x54 and 0x65 payloads use the current room word from a valid received
+0x2C4 frame, or 0xFFFE by default. Each web or serial action sends one packet
+only. After each send, the next packet is blocked until **Allow next packet** or
+serial `CONTINUE` explicitly acknowledges the review; this action sends
+nothing. The next packet is sent only by a separate **Send next packet** or
+serial `NEXT`. `STATUS` prints the current heater, CAN, and sequence state;
+`STOP` returns the MCP2515 to listen-only mode. The old 0x65 burst was timed at
+150 ms; this test deliberately pauses between frames for inspection. No fan,
+heat, or fallback initialization-burst frames are included.
 
 NEXT STEP
 
-Review or address the RX0 receive-buffer overrun before treating this capture
-as a complete expected-traffic baseline. Transmit stages are not implemented.
-Before any transmit series, disconnect the OEM controller, implement and
-approve each manual step separately, and inspect the response after each step.
+Both nine-packet runs ended with IDLE/fault 0x00 and no HEATING state; the
+faster run did not match legacy timing exactly and still had RX0 overflows.
+The user chose to leave the test stopped; the MCP2515 is in listen-only mode.
+The user reports heater power is on, but serial status no longer sees
+recognized CAN frames. Investigate that communication loss before any repeat.
+A faithful timing rerun would need a repeating 100 ms heartbeat and exact
+150 ms spacing for the four 0x65 frames; the current serial sequence cannot
+repeat the heartbeat. Keep the OEM controller disconnected and use safe
+exhaust ventilation with an independent cutoff. RX0 overflow 0x40 limits
+capture completeness.
 
 BUILD / UPLOAD / SERIAL ON ANOTHER COMPUTER
 
@@ -132,16 +173,19 @@ BUILD / UPLOAD / SERIAL ON ANOTHER COMPUTER
 - Upload (replace COMx with the detected port):
     python -m platformio run -t upload --upload-port COMx
 - Open a 115200 baud serial monitor and reset the ESP32-C3 to capture startup.
+- Set the line ending to Newline. Serial commands are HELP, STATUS, NEXT,
+  CONTINUE, and STOP; CONTINUE unlocks the next step but never transmits.
 - The expected startup evidence for a successful MCP2515 initialization is:
-    MCP2515 ready in listen-only mode at 500 kbps with 8 MHz oscillator; no frames will be transmitted or acknowledged
+    MCP2515 ready in normal one-shot mode at 500 kbps with 8 MHz oscillator; incoming frames are ACKed, no data frame sent at startup
     Web server ready; startup complete
 
 SAFETY / WIRING NOTES
 
 - Do not connect ESP32-C3 GPIOs directly to the 5 V module's SCK, SI, or CS.
 - Keep the SO divider only on the MCP2515 SO-to-GPIO5 path.
-- CANH/CANL are not required for SPI initialization. The current firmware
-  remains listen-only if connected to the bus.
+- CANH/CANL are not required for SPI initialization. The current test firmware
+  boots in normal one-shot ACK mode but sends no data frames until a manual
+  packet-test action.
 - Do not add a CAN terminator unless the bus layout requires it.
 - Keep the ESP32-C3 disconnected from the MCP2515 when using the 5 V ATtiny88
   SPI test host.
