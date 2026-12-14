@@ -55,6 +55,13 @@ copy `secrets.example.h` to `secrets.h` and configure a unique SSID and WPA2
 password. `secrets.h` is intentionally excluded from Git; never commit or
 paste credentials into this file.
 
+## Git commit identity
+
+Use **Joe <0415joeinaustin@austinlakes.com>** as the author identity for commits
+in this repository. This is commit attribution only; authenticate GitHub pushes
+through VS Code or the configured Git credential manager. Never store passwords
+or access tokens in the repository.
+
 ## Future CAN bridge
 
 This is a design note for a separate future project, not a change to the
@@ -222,6 +229,8 @@ Web server ready; startup complete
 
 ## Update history
 
+- **2026-12-13:** Recorded Joe's preferred Git commit email in this handoff
+  and configured it locally for this checkout.
 - **2026-12-13:** Recorded the future two-MCP 500/250 kbit/s CAN bridge plan,
   TXS0108E breakout wiring and caveats, termination requirements, and firmware
   work. The immediate task remains testing the existing single-MCP design.
