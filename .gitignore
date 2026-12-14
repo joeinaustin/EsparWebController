@@ -3,3 +3,4 @@
 
 # PlatformIO build products.
 /.pio/
+/mcp2515_spi_test/.pio/

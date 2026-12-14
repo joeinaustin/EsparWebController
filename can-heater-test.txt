@@ -24,36 +24,89 @@ RECENT TEST RESULTS
 
 - The PlatformIO firmware built successfully with:
     python -m platformio run
-- It uploaded successfully to the ESP32-C3 on COM10 on the original computer.
-  COM port numbers can differ on another computer.
-- Serial is 115200 baud. After the AHCT125 was installed, the capture showed
-  repeated "CAN transmit failed: tx_queue_full" messages. No fresh startup
-  banner was captured, so confirm the initialization result from the web page
-  or by capturing serial while resetting the ESP32-C3.
-- CANH/CANL were disconnected during that capture. With no CAN node to
-  acknowledge transmissions, MCP2515 transmit buffers may stay busy and the
-  firmware transmit queue can fill. This alone does not mean SPI failed.
+- An earlier USB serial session on COM17 reported successful MCP2515
+  initialization at 500 kbit/s with an 8 MHz oscillator. Later, the web log
+  reported "MCP2515 reset failed: ERROR_FAIL", so those production-firmware
+  observations conflicted.
+- On 2026-12-13, the standalone SPI test was uploaded to COM17 and repeatedly
+  passed at 1 MHz and 10 MHz. It reported CANSTAT=0x80, CANCTRL=0x87, and
+  successful CNF1 register write/read patterns. The production firmware also
+  uses 10 MHz SPI. The diagnostic sends no CAN frames; it was later replaced
+  with the production firmware.
+- The production firmware was uploaded and reset with CANH/CANL disconnected.
+  Serial confirmed "MCP2515 ready at 500 kbps with 8 MHz oscillator" and
+  "Web server ready; startup complete". It then reported ERROR_FAILTX, CAN
+  error flags 0x0B, and tx_queue_full. With no CAN node connected, transmit
+  failures are expected and do not indicate an SPI failure.
+- The production firmware was then replaced with the read-only monitor. Serial
+  on COM17 confirmed MCP2515 listen-only mode at 500 kbit/s with an 8 MHz
+  oscillator and "Web server ready; startup complete". It confirms no frames
+  will be transmitted or acknowledged.
+- The read-only monitor stores the newest 16 raw frames for the web page and
+  prints received frames to USB Serial only while capture is active. The AP is
+  "Espar-Heater" at http://192.168.4.1/. CANH/CANL were disconnected during
+  flashing; the OEM may remain attached for read-only capture.
+- The user has not connected CANH/CANL yet and has asked to hold the bus
+  capture until they confirm the wiring is ready. No live capture has been run.
+- During a connectivity check, the PC was on Wi-Fi "private" at
+  192.168.1.213, so 192.168.4.1 was unreachable. COM17 was present, but no
+  serial lines arrived during a brief read. The ESP32 hosts its own AP; it is
+  not configured to join the private Wi-Fi network. The browser UI remains
+  untested.
+- Serial is 115200 baud.
 - The standalone ATtiny88 test previously showed its one-pulse SPI-OK pattern
   with the MCP2515 module, before the ESP32-C3/AHCT125 test.
 
-NEXT TEST: WEB PAGE
+STANDALONE ESP32-C3 SPI TEST
+
+The sketch in mcp2515_spi_test/mcp2515_spi_test.ino resets the MCP2515,
+checks its status registers, and tests CNF1 register writes and reads at 1 MHz
+and 10 MHz. The production firmware uses 10 MHz SPI. The test does not
+initialize CAN bitrate, transmit CAN frames, or require CANH/CANL, a heater,
+or the OEM controller to be connected.
+
+1. Keep the ESP32-C3 disconnected from the ATtiny88 test host.
+2. Connect only the single MCP2515/TJA1050 module to the ESP32-C3 using the
+   SN74AHCT125N and MISO divider shown above. Leave CANH/CANL and INT
+   disconnected.
+3. Open the mcp2515_spi_test folder as a separate Arduino sketch. In Arduino
+   IDE, select ESP32C3 Dev Module and enable USB CDC On Boot. Alternatively,
+   from that folder run "python -m platformio run" to build and
+   "python -m platformio run -t upload --upload-port COMx" to upload.
+4. Open Serial Monitor at 115200 baud.
+5. A passing test repeats "SPI TEST 1 MHz: PASS" and "SPI TEST 10 MHz: PASS".
+   A failure prints the status registers or CNF1 value that did not match.
+   Power off before changing wiring. The test restores the MCP2515 by resetting
+   it after each run.
+
+NEXT TEST: READ-ONLY BUS CAPTURE
+
+The current firmware starts in MCP2515 listen-only mode and does not transmit
+or acknowledge CAN frames. The OEM controller may remain attached. **Hold
+here until the user confirms CANH/CANL are connected and the setup is ready.**
+Do not switch the PC's Wi-Fi or start capture before that confirmation.
 
 1. Make sure local secrets.h exists and contains a unique AP SSID and WPA2
    password. secrets.h is intentionally excluded from Git; do not commit it.
    On a fresh clone, copy secrets.example.h to secrets.h and configure it.
-2. Power the controller and connect a phone or computer to its Wi-Fi AP.
-3. Open http://192.168.4.1/ .
-4. The Controller row starts at "Listening" briefly. "Waiting for heater"
-   means MCP2515 initialization succeeded but no heater status has been seen.
-   "CAN unavailable" means MCP2515 initialization failed; open the
-   diagnostic/failure log and look for reset, bitrate, or normal-mode errors.
-5. With CANH/CANL disconnected, the Heater may show offline, Last status may
-   remain "--", and CAN TX errors may increase. This is expected for a bus
-   with no node to acknowledge frames.
-6. With the heater CAN bus connected and communicating, Heater should lose
-   the offline label and Last status should show received bytes. "Ready" means
-   the controller received three consecutive valid IDLE status frames.
-   Check the fault byte before attempting heater controls.
+2. The user should power down before connecting ESP32 CANH/CANL to the
+   existing bus and leave bus termination unchanged. Keep the OEM attached
+   for this listen-only test.
+3. After the user's go-ahead, connect this PC to the ESP32's "Espar-Heater"
+   AP, using its local password if Windows prompts. This temporarily leaves
+   the current "private" Wi-Fi network. Check signal/connectivity; if weak,
+   report it and coordinate with the user. Open http://192.168.4.1/ .
+4. Confirm the page reports listen-only mode, then click
+   **Start / clear read-only capture**. The frame count and newest raw frames
+   should update; stop capture manually when finished.
+5. With capture active, received frames also print to USB Serial at 115200
+   baud so they can be interpreted from COM17. `/api/control` rejects
+   transmit requests; staged transmit testing is not enabled.
+
+The current ESP32 firmware hosts its own AP; joining the user's private Wi-Fi
+network is not implemented. If "connect the ESP32 to the private network" is
+intended to mean Wi-Fi station mode, confirm that requirement before changing
+the firmware or network design.
 
 BUILD / UPLOAD / SERIAL ON ANOTHER COMPUTER
 
@@ -66,14 +119,15 @@ BUILD / UPLOAD / SERIAL ON ANOTHER COMPUTER
     python -m platformio run -t upload --upload-port COMx
 - Open a 115200 baud serial monitor and reset the ESP32-C3 to capture startup.
 - The expected startup evidence for a successful MCP2515 initialization is:
-    MCP2515 ready at 500 kbps with 8 MHz oscillator
+    MCP2515 ready in listen-only mode at 500 kbps with 8 MHz oscillator; no frames will be transmitted or acknowledged
     Web server ready; startup complete
 
 SAFETY / WIRING NOTES
 
 - Do not connect ESP32-C3 GPIOs directly to the 5 V module's SCK, SI, or CS.
 - Keep the SO divider only on the MCP2515 SO-to-GPIO5 path.
-- CANH/CANL are not required for the SPI initialization test.
+- CANH/CANL are not required for SPI initialization. The current firmware
+  remains listen-only if connected to the bus.
 - Do not add a CAN terminator unless the bus layout requires it.
 - Keep the ESP32-C3 disconnected from the MCP2515 when using the 5 V ATtiny88
   SPI test host.

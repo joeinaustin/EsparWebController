@@ -20,35 +20,70 @@ push the update to `main`.
 - The ESP32-C3 firmware built and uploaded successfully on the original
   computer. Its serial port there was COM10; port numbers vary between
   computers.
-- After the AHCT125 was installed, the serial capture showed repeated
-  `CAN transmit failed: tx_queue_full` messages. A fresh boot banner was not
-  captured, so verify startup from the web page or by opening the serial
-  monitor and resetting the ESP32-C3.
-- CANH/CANL were disconnected during that serial capture. With no CAN node to
-  acknowledge transmissions, transmit buffers can remain busy and the
-  software queue can fill. This message by itself does not indicate an SPI
-  failure.
-- The web page has not yet been checked after installing the AHCT125. This is
-  the next recommended test.
+- Earlier serial output on COM17 reported MCP2515 initialization at 500 kbit/s
+  with an 8 MHz oscillator. Later, the web log reported
+  `MCP2515 reset failed: ERROR_FAIL`, so the observations conflicted.
+- On 2026-12-13, the standalone SPI test was uploaded to COM17 and repeatedly
+  passed at both 1 MHz and 10 MHz. It reported CANSTAT `0x80`, CANCTRL `0x87`,
+  and successful CNF1 register write/read patterns. This confirms SPI reset
+  and register access at the production firmware's 10 MHz SPI clock.
+- The production firmware was then uploaded to COM17 and reset with CANH/CANL
+  disconnected. Serial confirmed `MCP2515 ready at 500 kbps with 8 MHz
+  oscillator` and `Web server ready; startup complete`.
+- The reset capture also showed `ERROR_FAILTX`, CAN error flags `0x0B`, and
+  `tx_queue_full`. With CANH/CANL disconnected, no CAN node can acknowledge
+  transmissions; these errors do not indicate an SPI failure.
+- The production firmware has now been replaced with a read-only monitor.
+  Serial on COM17 confirmed MCP2515 listen-only mode at 500 kbit/s / 8 MHz
+  and `Web server ready; startup complete`. It explicitly reports that no
+  CAN frames will be transmitted or acknowledged.
+- The read-only monitor UI captures the newest 16 raw frames and logs received
+  frames to USB Serial only while capture is active. The ESP32 CANH/CANL were
+  disconnected during flashing; the OEM controller may remain attached when
+  the ESP is connected for listen-only capture.
+- This PC is not connected to the ESP32 AP, so the web UI has not yet been
+  exercised from a browser. The AP is `Espar-Heater` at
+  `http://192.168.4.1/`.
+- The read-only bus capture is on hold at the user's request. The user reports
+  ESP32 CANH/CANL are still disconnected and will connect them before giving
+  the go-ahead. No bus capture has been run.
+- During the connectivity check, this PC was connected to Wi-Fi `private` at
+  `192.168.1.213`; `192.168.4.1` was unreachable from that network. COM17 was
+  present, but no serial lines arrived during a brief read. The ESP32 currently
+  runs its own `Espar-Heater` AP; it has not been configured to join the
+  private Wi-Fi network.
+- The web page and diagnostic log were reached after installing the AHCT125;
+  the log reported the MCP2515 reset failure above.
 - The dual-CAN bridge is a future, separate project. Until then, keep testing
   the existing single-MCP2515 hardware and firmware. A TXS0108E breakout is
   planned for the future bridge; it has not been purchased or tested.
 
 ## Next test
 
-1. Connect the phone or computer to the ESP32-C3 access point and open
-   `http://192.168.4.1/`.
-2. The **Controller** row may briefly say `Listening`. `Waiting for heater`
-   means MCP2515 initialization succeeded, but no heater status has arrived.
-   `CAN unavailable` means MCP2515 initialization failed; open the diagnostic
-   log and look for reset, bitrate, or normal-mode errors.
-3. If CANH/CANL remain disconnected, the heater may show offline, the last
-   status may remain `--`, and CAN TX errors may increase. That is expected
-   when no CAN node can acknowledge frames.
-4. With the heater CAN bus connected and communicating, the offline label
-   should disappear and the last-status bytes should appear. `Ready` means the
-   controller received three consecutive valid IDLE status frames. Check the
-   fault byte before attempting heater controls.
+**Hold:** Do not start capture or switch this PC's Wi-Fi until the user confirms
+the CANH/CANL wiring is connected and says the setup is ready.
+
+When the user gives that confirmation:
+
+1. Keep the OEM controller attached for this listen-only test. The user should
+   power down before connecting the ESP32 MCP2515 CANH/CANL to the existing bus
+   and should not change bus termination.
+2. Connect this PC to the ESP32's `Espar-Heater` AP (SSID/password are local in
+   `secrets.h`; the user can enter the AP password if Windows prompts). This
+   will temporarily leave the current `private` Wi-Fi network. Signal may be
+   weak; verify the connection before opening `http://192.168.4.1/`.
+3. Confirm the page reports listen-only mode, then manually click
+   **Start / clear read-only capture**. Inspect the count, raw frames, and
+   decoded `0x2C4` status. Stop capture manually and interpret the results
+   before proceeding.
+4. If the AP connection is unreliable, record the observed signal/connectivity
+   and coordinate with the user; do not enable or attempt CAN transmission.
+   Received frames are also printed to COM17 at 115200 baud while capture is
+   active.
+
+No transmit stages or heater controls are enabled in this firmware. The ESP32
+currently hosts its own AP; joining the user's private Wi-Fi network is not
+implemented.
 
 The Wi-Fi access-point settings are local in `secrets.h`. On a new computer,
 copy `secrets.example.h` to `secrets.h` and configure a unique SSID and WPA2
@@ -151,10 +186,10 @@ python -m platformio device monitor -p COMx -b 115200
 
 Replace `COMx` with the port shown by that computer's Device Manager. Open the
 serial monitor before pressing Reset to capture startup. Successful MCP2515
-initialization should print a message similar to:
+initialization in the current read-only firmware should print:
 
 ```text
-MCP2515 ready at 500 kbps with 8 MHz oscillator
+MCP2515 ready in listen-only mode at 500 kbps with 8 MHz oscillator; no frames will be transmitted or acknowledged
 Web server ready; startup complete
 ```
 
