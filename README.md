@@ -136,8 +136,14 @@ or acknowledge frames. During this read-only test, the OEM controller may stay
 connected. Any later transmit test must be separately implemented and manually
 authorized; disconnect the OEM controller before enabling ESP32 transmission.
 The ESP32 currently hosts its own Wi-Fi AP (`Espar-Heater`); it is not
-configured to join a private Wi-Fi network. The live capture is currently on
-hold until the user confirms CANH/CANL are connected and the setup is ready.
+configured to join a private Wi-Fi network. A read-only capture with the OEM
+controller attached on 2026-12-14 confirmed receipt of `0x2C4` startup then
+idle status frames with a zero fault byte. The capture also reported RX0
+receive-buffer overflows, so the saved serial transcript may omit frames and
+is not a complete lossless bus trace; see
+[the capture report](./captures/read-only-can-oem-startup-2026-12-14-session-2.txt).
+Review the overrun before treating this as a complete traffic baseline or
+proceeding to any future transmit test.
 For any eventual heater operation, follow the heater manufacturer's safety
 instructions, use safe outdoor exhaust routing and ventilation, remain in
 attendance, and have an independent means of stopping/cutting heater power.

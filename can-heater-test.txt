@@ -46,13 +46,20 @@ RECENT TEST RESULTS
   prints received frames to USB Serial only while capture is active. The AP is
   "Espar-Heater" at http://192.168.4.1/. CANH/CANL were disconnected during
   flashing; the OEM may remain attached for read-only capture.
-- The user has not connected CANH/CANL yet and has asked to hold the bus
-  capture until they confirm the wiring is ready. No live capture has been run.
-- During a connectivity check, the PC was on Wi-Fi "private" at
-  192.168.1.213, so 192.168.4.1 was unreachable. COM17 was present, but no
-  serial lines arrived during a brief read. The ESP32 hosts its own AP; it is
-  not configured to join the private Wi-Fi network. The browser UI remains
-  untested.
+- On 2026-12-14, a read-only capture was run with the OEM controller attached.
+  The phone reached the "Espar-Heater" AP and started capture; the PC stayed
+  on its "private" Wi-Fi and read COM17 at 115200 baud.
+- A second serial session contains 1,796 CAN RX lines and 28 standard CAN
+  IDs. ID 0x2C4 reported state 0x02 (STARTUP) eight times, then 0x03 (IDLE)
+  103 times; byte 2 (fault) was 0x00. No 0x09 HEATING state was observed.
+- Nine MCP2515 error reports showed EFLG 0x40 (RX0 receive-buffer overflow),
+  so some frames may have been lost. The listener ran from the web capture
+  start message through its stop message; this is a complete serial transcript
+  but not a guaranteed lossless bus trace. See
+  captures/read-only-can-oem-startup-2026-12-14-session-2.txt. The first
+  attempt is preserved as captures/read-only-can-oem-startup-2026-12-14-session-1-partial.txt.
+- The PC stayed on Wi-Fi "private" to retain internet access. The ESP32 hosts
+  its own AP and is not configured to join the private Wi-Fi network.
 - Serial is 115200 baud.
 - The standalone ATtiny88 test previously showed its one-pulse SPI-OK pattern
   with the MCP2515 module, before the ESP32-C3/AHCT125 test.
@@ -79,12 +86,12 @@ or the OEM controller to be connected.
    Power off before changing wiring. The test restores the MCP2515 by resetting
    it after each run.
 
-NEXT TEST: READ-ONLY BUS CAPTURE
+READ-ONLY BUS CAPTURE PROCEDURE (REPEAT ONLY)
 
 The current firmware starts in MCP2515 listen-only mode and does not transmit
-or acknowledge CAN frames. The OEM controller may remain attached. **Hold
-here until the user confirms CANH/CANL are connected and the setup is ready.**
-Do not switch the PC's Wi-Fi or start capture before that confirmation.
+or acknowledge CAN frames. The OEM controller may remain attached. For any
+repeat capture, do not change wiring, switch the PC's Wi-Fi, or start capture
+until the user confirms CANH/CANL are connected and the setup is ready.
 
 1. Make sure local secrets.h exists and contains a unique AP SSID and WPA2
    password. secrets.h is intentionally excluded from Git; do not commit it.
@@ -107,6 +114,13 @@ The current ESP32 firmware hosts its own AP; joining the user's private Wi-Fi
 network is not implemented. If "connect the ESP32 to the private network" is
 intended to mean Wi-Fi station mode, confirm that requirement before changing
 the firmware or network design.
+
+NEXT STEP
+
+Review or address the RX0 receive-buffer overrun before treating this capture
+as a complete expected-traffic baseline. Transmit stages are not implemented.
+Before any transmit series, disconnect the OEM controller, implement and
+approve each manual step separately, and inspect the response after each step.
 
 BUILD / UPLOAD / SERIAL ON ANOTHER COMPUTER
 

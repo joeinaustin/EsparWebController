@@ -41,17 +41,25 @@ push the update to `main`.
   frames to USB Serial only while capture is active. The ESP32 CANH/CANL were
   disconnected during flashing; the OEM controller may remain attached when
   the ESP is connected for listen-only capture.
-- This PC is not connected to the ESP32 AP, so the web UI has not yet been
-  exercised from a browser. The AP is `Espar-Heater` at
-  `http://192.168.4.1/`.
-- The read-only bus capture is on hold at the user's request. The user reports
-  ESP32 CANH/CANL are still disconnected and will connect them before giving
-  the go-ahead. No bus capture has been run.
-- During the connectivity check, this PC was connected to Wi-Fi `private` at
-  `192.168.1.213`; `192.168.4.1` was unreachable from that network. COM17 was
-  present, but no serial lines arrived during a brief read. The ESP32 currently
-  runs its own `Espar-Heater` AP; it has not been configured to join the
-  private Wi-Fi network.
+- On 2026-12-14, the user connected the ESP32 CANH/CANL to the existing bus
+  with the OEM controller attached and started the web capture from a phone.
+  The phone reached the `Espar-Heater` AP at `http://192.168.4.1/`; this PC
+  stayed on Wi-Fi `private` so it retained internet access and read COM17 at
+  115200 baud.
+- The second saved serial session contains 1,796 CAN RX lines spanning ESP32
+  millis +496307 to +543260 and 28 standard CAN IDs. ID `0x2C4` showed state
+  `0x02` (STARTUP) eight times, then `0x03` (IDLE) 103 times; the decoded
+  fault byte was `0x00`. No `0x09` (HEATING) state was observed.
+- Nine `MCP2515 CAN error flags: 0x40` reports occurred. This is RX0 receive
+  buffer overflow, so some frames may have been lost. The second serial
+  listener ran from the web capture start message through its stop message;
+  this is the complete available serial transcript, not a guaranteed
+  lossless bus trace. See
+  `captures/read-only-can-oem-startup-2026-12-14-session-2.txt`. The first,
+  shorter attempt is preserved separately as `session-1-partial`.
+- The ESP32 hosts its own `Espar-Heater` AP and is not configured to join the
+  private Wi-Fi network. The PC can remain on its private Wi-Fi if a phone or
+  second device connects to the ESP32 AP and starts capture.
 - The web page and diagnostic log were reached after installing the AHCT125;
   the log reported the MCP2515 reset failure above.
 - The dual-CAN bridge is a future, separate project. Until then, keep testing
@@ -60,26 +68,15 @@ push the update to `main`.
 
 ## Next test
 
-**Hold:** Do not start capture or switch this PC's Wi-Fi until the user confirms
-the CANH/CANL wiring is connected and says the setup is ready.
+The read-only OEM-attached test confirmed that the ESP32 receives and decodes
+heater status traffic, but the RX0 overflow flags mean the saved trace may be
+incomplete. Review or address receive-buffer overrun before treating this as a
+complete expected-traffic baseline.
 
-When the user gives that confirmation:
-
-1. Keep the OEM controller attached for this listen-only test. The user should
-   power down before connecting the ESP32 MCP2515 CANH/CANL to the existing bus
-   and should not change bus termination.
-2. Connect this PC to the ESP32's `Espar-Heater` AP (SSID/password are local in
-   `secrets.h`; the user can enter the AP password if Windows prompts). This
-   will temporarily leave the current `private` Wi-Fi network. Signal may be
-   weak; verify the connection before opening `http://192.168.4.1/`.
-3. Confirm the page reports listen-only mode, then manually click
-   **Start / clear read-only capture**. Inspect the count, raw frames, and
-   decoded `0x2C4` status. Stop capture manually and interpret the results
-   before proceeding.
-4. If the AP connection is unreliable, record the observed signal/connectivity
-   and coordinate with the user; do not enable or attempt CAN transmission.
-   Received frames are also printed to COM17 at 115200 baud while capture is
-   active.
+No transmit tests are implemented in the current firmware. Before any future
+transmit series, define and approve each manual step separately, disconnect
+the OEM controller before enabling transmission, and stop after each step to
+inspect the response. Do not infer transmit readiness from this read-only test.
 
 No transmit stages or heater controls are enabled in this firmware. The ESP32
 currently hosts its own AP; joining the user's private Wi-Fi network is not
