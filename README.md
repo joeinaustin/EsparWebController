@@ -292,5 +292,3 @@ Only edit the same checkout on one computer at a time. If a pull or sync reports
 a conflict, do not force-push; resolve the conflict in VS Code or ask for help.
 Commits that have not been pushed are local to that computer and are not backed
 up to GitHub.
-
-121126 246p test github change to this file 
