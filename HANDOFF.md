@@ -4,9 +4,34 @@
 computers. Read it before starting, update it before switching computers, and
 push the update to `main`.
 
-- Last updated: 2026-12-14
+- Last updated: 2026-12-15
 - Repository: `joeinaustin/EsparWebController`
 - Branch: `main`
+
+## OEM heater test in progress (2026-12-15)
+
+- Earlier wake, fan-only, fan-off and heat-start captures are in
+  [captures/oem](./captures/oem). The earlier heat-hold capture stopped at
+  421.9 seconds during a PC freeze, before its planned 12 minutes.
+- A retry started after reboot, but its recorder stopped between chat turns.
+  The resulting `05-heat-retry` and `06-heat-recovery` files contain partial
+  captures with a gap. Do not treat them as one continuous recording.
+- A detached listen-only capture is running as `07-cooldown-2026-12-15.csv`;
+  it captures the subsequent idle-to-heat test. The OEM controller was set to
+  75 F for 20 minutes. The operator reported fan and pump starting at about
+  16:24, an "erp" at 16:25:47, and warm air at 16:26:44.
+- A continuation recorder is scheduled to start after the current recorder
+  ends, writing `08-heat-continuation-2026-12-15.csv`. Check both processes
+  and file timestamps; there may be a gap at the transition. These observations
+  describe the test in progress, not a completed run.
+
+- During the active heat run, the listen-only
+  [OEM capture](./captures/oem/07-cooldown-2026-12-15.csv) showed intervals of
+  about 1.2-1.6 seconds in recurring `0x54` and `0x2C4` messages. Investigate
+  whether frames were missed and why; gaps alone do not prove frame loss.
+- The `gs_usb` capture script does not currently report overflow counters, so
+  its capture cannot be directly compared with the web controller's MCP2515
+  overflow flags without further investigation.
 
 ## Next session: web control, then Firefly RV-C capture
 
