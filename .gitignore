@@ -8,3 +8,4 @@
 /fan_only_success/.pio/
 /heat_start_80F_success/.pio/
 /heat_regulated_test/.pio/
+*.ino.cpp
