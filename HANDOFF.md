@@ -20,6 +20,12 @@ push the update to `main`.
   it captures the subsequent idle-to-heat test. The OEM controller was set to
   75 F for 20 minutes. The operator reported fan and pump starting at about
   16:24, an "erp" at 16:25:47, and warm air at 16:26:44.
+- At 16:35:30 the operator entered a 70 F setpoint for 20 minutes. At 16:35:49
+  the fan had slowed and was spinning up slowly; capture showed a `0x54`
+  setpoint word of `D4 00` (21.2 C, approximately 70 F). No "erp" was heard
+  during this setpoint change, unlike the web-controller test. At 16:36:57
+  the operator reported that the heater shut off completely and suddenly.
+  The cause and whether this was a normal control pause are not yet known.
 - A continuation recorder is scheduled to start after the current recorder
   ends, writing `08-heat-continuation-2026-12-15.csv`. Check both processes
   and file timestamps; there may be a gap at the transition. These observations
