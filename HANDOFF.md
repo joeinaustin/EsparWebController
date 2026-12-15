@@ -8,6 +8,49 @@ push the update to `main`.
 - Repository: `joeinaustin/EsparWebController`
 - Branch: `main`
 
+## Next session: web control, then Firefly RV-C capture
+
+The user plans to test the web controller first, then the RV-C monitor. These
+are separate sketches; neither is a bridge. The monitor is saved in this
+repository so it is available on another computer.
+
+1. On the other computer, clone the repository if needed using
+   [SETUP_ON_ANOTHER_PC.md](./SETUP_ON_ANOTHER_PC.md). If already cloned,
+   open it in VS Code and run
+   `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\update-from-github.ps1`.
+   If the update script refuses, stop and resolve its stated reason without
+   discarding local work.
+2. The experimental web controller is
+   [heater_web/heater_web.ino](./heater_web/heater_web.ino) for the heater's
+   500 kbit/s bus. It compiled, but has not been flashed or tested on this
+   heater. **Do not connect it to an operating heater yet:** OFF clears the
+   software queue but does not abort commands already queued in the MCP2515.
+   First resolve and validate shutdown and failure handling on a simulator;
+   then plan an attended bench test with safe exhaust ventilation, an
+   independent emergency stop, and the OEM controller disconnected. Do not
+   run unattended. The web sketch does not use `secrets.h`.
+3. After the web-control work, use the separate
+   [RVC250Kfireflytest sketch](./RVC250Kfireflytest/RVC250Kfireflytest.ino)
+   and its [capture instructions](./RVC250Kfireflytest/README.md). It
+   compiled but has not been flashed or tested on the RV-C bus. It uses
+   250 kbit/s listen-only mode with one MCP2515; confirm the oscillator,
+   wiring, voltage levels, ground/isolation, and existing termination first.
+   Connect only to the Firefly bus, not the heater bus; never join the buses.
+   Uploading this sketch replaces the web firmware on the same ESP32.
+4. Record a baseline and separate short captures for heat on, setpoint
+   68 to 72 F, setpoint 72 to 68 F, and heat off. Use `s` to start, `x` to
+   stop, `p` to inspect candidates, and `d` to dump all frames. Copy each
+   complete dump to a separate file before `c` clears it or power is lost;
+   note the exact action and temperatures. The 4,096-frame buffer can fill
+   quickly and overflow indications mean traffic was lost.
+5. Compare the raw captures for thermostat command `1FEF9`, thermostat
+   status `1FFE2`, ambient status `1FF9C`, and furnace command/status
+   `1FFE3`/`1FFE4`, as well as other changing messages. It is not yet known
+   whether this Firefly broadcasts usable heat mode or setpoint information.
+   A selected heat mode does not necessarily mean an active heat demand.
+   The proposed bridge must use CAN rather than the heater's yellow wire;
+   no bridge or heater control from the RV-C sketch has been implemented.
+
 ## Heater model
 
 - **Espar Airtronic S3, B2L gasoline, 12 V.** This is the same model the
@@ -20,7 +63,7 @@ push the update to `main`.
   test"). Whether it regulates on that sent value is still being researched.
   No external sensor is fitted.
 
-## Current status
+## Earlier packet-test status
 
 - The ESP32-C3 SuperMini is wired to the 5 V MCP2515/TJA1050 module through an
   SN74AHCT125N. See [SN74AHCT125_Wiring.txt](./SN74AHCT125_Wiring.txt) for
@@ -113,14 +156,15 @@ push the update to `main`.
   the existing single-MCP2515 hardware and firmware. A TXS0108E breakout is
   planned for the future bridge; it has not been purchased or tested.
 
-## Next test
+## Earlier packet-test next step (historical)
 
 Both the slow and faster nine-packet runs ended with the heater in IDLE and
 fault `0x00`; the faster run did not produce HEATING. It was still not an exact
 legacy timing test because it sent only one heartbeat and the `0x65` spacing
 was longer than 150 ms. In addition, the fast OFF frame used the default room
 word because no `0x2C4` status had arrived yet. The user chose to leave the
-test stopped. The MCP2515 is in listen-only mode.
+test stopped. At that time the MCP2515 was in listen-only mode; the current
+flashed firmware and physical state have not been verified.
 
 Before any repeat, investigate why CAN traffic stopped while the user reports
 heater power on, and agree whether to implement a precise timed run with a
