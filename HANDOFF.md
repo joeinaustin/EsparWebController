@@ -385,7 +385,33 @@ Description 25.2953.90.0001.0B, section 4.1.
   reading (idle `0x2C4` temp, or UDS `FD01` word 2 minus 3.0 K) as the room
   value, kept current. Example: 20.8 C = 708 = `C4 02`.
 
-## Next step (for whichever computer continues)
+## Experimental web controller handoff (2026-12-14)
+
+- The separate `heater_web/heater_web.ino` sketch adds a responsive web UI for
+  HEAT, FAN, OFF, setpoint and timer updates, temperature monitoring, CAN and
+  error logs, connection freshness, and reported shutdown status. Settings
+  persist the setpoint, temperature units, and Wi-Fi access point credentials.
+  See the experimental web controller section of `README.md` for defaults,
+  user instructions, and safety limitations.
+- The final sketch compiled for ESP32-C3 using Arduino CLI. The web interface
+  was exercised in a disconnected browser mock-up, including responsive
+  layouts, temperature conversion, timer changes, and status indications.
+  The mock-up was not connected to the firmware or heater; the sketch has
+  **not** been flashed, simulated on a CAN bus, or tested on this heater.
+- A known shutdown concern remains: OFF clears the software transmit queue,
+  but does not abort commands already queued in the MCP2515. The successful
+  earlier heat test had the same limitation; it was not observed to cause a
+  failure in that run. Resolve and validate this behavior before connecting
+  the new sketch to an operating heater. OFF transmission is not proof of
+  heater shutdown.
+- Next: review and test OFF/queued transmission and failure paths with a CAN
+  simulator; verify UDS `FD01` decoding and live room-temperature input. Then
+  plan an attended heater test with safe exhaust, an independent emergency
+  stop, and the OEM controller disconnected. Do not run unattended.
+- Build command:
+  `arduino-cli compile --fqbn esp32:esp32:esp32c3 .\heater_web`.
+
+## Earlier proposed regulated-temperature test
 
 - Next sketch: `heat_regulated_test/heat_regulated_test.ino` (compiles; NOT yet
   flashed or run). Copy of the heat success sketch plus `TEMP <F>`,

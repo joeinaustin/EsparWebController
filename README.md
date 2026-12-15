@@ -13,6 +13,59 @@ CAN writes.
 project, TrooperDuper/espar-airtronic-esphome). See
 [HANDOFF.md](./HANDOFF.md) for details.
 
+## Experimental web controller
+
+The separate [heater_web sketch](./heater_web/heater_web.ino) is a proposed
+replacement controller; it does not change the root packet-test firmware.
+Its web page adapts to phone and desktop screens and offers HEAT, FAN, OFF,
+a saved 45–99 °F setpoint (default: 70 °F), and an optional heating timer (default: no limit;
+adjustable in 10-minute steps). Press **Heat / update settings** to apply a
+setpoint or time-limit change. Updating only the setpoint leaves the timer
+unchanged; changing the time limit restarts its elapsed counter.
+The settings page selects Fahrenheit or Celsius for every displayed temperature
+and configures the ESP32's Wi-Fi access point. Temperature units, network name,
+password, and setpoint are saved in ESP32 nonvolatile storage. Setpoints are
+stored in whole degrees Fahrenheit; Celsius entries are rounded to the nearest
+degree Fahrenheit. The default access point is `Heater` with password
+`abcdefgh`; change this publicly known default before use. Wi-Fi changes require
+the controller to be idle and disconnect the browser; reconnect to the new
+network after saving. Leave the password field blank to keep the current one.
+It also provides separate pages for the latest 100 CAN frames and 12 errors.
+Both logs are RAM-only. A TX entry means accepted by the MCP2515, not proof
+that the heater received it.
+The control page separately shows browser-to-ESP32 connectivity, heater
+message freshness, and shutdown status. An OFF request is shown as pending
+until the heater reports cooldown or idle. If communication is lost, the
+heater state is shown as unknown; a reported idle is not independent proof
+that the heater physically stopped.
+
+The sketch uses experimental UDS `FD01` intake readings as the source for the
+temperature sent during HEAT, applying the independently observed 3 °C intake
+correction. It waits for a valid reading before starting heat and attempts
+OFF if readings become stale, communications are lost, or a fault occurs.
+OFF delivery and shutdown cannot be guaranteed after a bus or power failure.
+The OFF path clears the software queue but does not abort frames already
+queued in the MCP2515; a previously queued command may still transmit after
+an OFF request. Do not connect this sketch to an operating heater until this
+is resolved and its shutdown behavior is validated.
+The `0x2C4` value shown during HEATING is an echo of the controller's value,
+not an independent room reading. No verified high/low burner state is
+available from `0x2C4`; the page shows HEATING without inferring power level.
+Fault descriptions are best-effort categories from the original project's
+reverse-engineered protocol; unidentified bits are shown as `unk`.
+
+**Not validated on this heater:** do not rely on the sketch for unattended
+operation. First validate UDS decoding, timing, OFF behavior, and failure
+handling on a simulator, then conduct an attended bench test with safe exhaust
+ventilation and an independent emergency stop. Keep the OEM controller
+disconnected when this sketch transmits. The ESP32 timer and browser are not
+independent safety devices; a browser disconnect does not stop heating.
+
+Open `heater_web/heater_web.ino` in Arduino IDE, or build from its directory
+using `pio run`. It uses the parent folder's `hardware_config.h`; unlike the
+root sketch, it does not use `secrets.h`. It does not start heat automatically
+after a reset.
+
 ## Hardware
 
 This sketch expects an **MCP2515 CAN controller** connected over SPI. A board
