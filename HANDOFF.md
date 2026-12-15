@@ -290,7 +290,36 @@ Web server ready; startup complete
 6. On the next computer, pull `main` before continuing. Avoid making
    uncommitted changes on two computers at the same time.
 
+## Waking the heater (permanent startup test)
+
+The heater is silent while the ESP32 only listens. It starts sending frames
+only after the controller transmits. Verified 2026-12-14 with
+`fan_only_test/fan_only_test.ino` (ESP32 is the only controller, OEM
+controller disconnected):
+
+1. Init MCP2515 at 500 kbps / 8 MHz, normal one-shot mode. Ignore the
+   library's `setNormalOneShotMode()` return (autowp-mcp2515 1.3.1 returns a
+   false `ERROR_FAIL`); verify `CANCTRL & 0xE8 == 0x08` and
+   `CANSTAT & 0xE0 == 0` instead (read `0x0F` / `0x00`).
+2. Send the init burst once: `0x5C 0x5F 0x62 0x63 0x66 0x6D 0x10A(DLC 6)
+   0x5D 0x5E 0x60 0x61 0x64 0x67 0x68 0x69 0x6A 0x6B 0x6C`, 3 ms apart; retry
+   every 150 ms until `0x625` is heard.
+3. Send heartbeat `0x60D` (`0D 10 82 B6 09 20 70 00`) every 100 ms and the
+   IDLE group `0x54 0x55 0x56 0x57` every 200 ms (no fan/heat command).
+4. Heater answers within about 3 s with `0x625`, `0x2C4`, `0x2C5`, `0x2C6`;
+   `0x2C4` goes STARTUP (`02`) then IDLE (`03`), fault `0x00`.
+
+The sketch runs this HELLO automatically at every boot (also `HELLO` over
+serial) and `FAN` may follow directly. Capture:
+`captures/fan-only-test-2026-12-14.txt`. Source protocol:
+https://github.com/TrooperDuper/espar-airtronic-esphome
+(`ESPAR_CAN_Signal_Map.md`, `docs/protocol-reference.md`).
+Fix made: the freshness check must use signed time differences, or a frame
+stamped after the loop's `now` makes the heater look stale.
+
 ## Project references
+
+- [Original project (TrooperDuper/espar-airtronic-esphome)](https://github.com/TrooperDuper/espar-airtronic-esphome)
 
 - [CAN heater test notes](./can-heater-test.txt)
 - [SN74AHCT125N wiring guide](./SN74AHCT125_Wiring.txt)
