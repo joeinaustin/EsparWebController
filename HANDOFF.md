@@ -26,6 +26,13 @@ push the update to `main`.
   during this setpoint change, unlike the web-controller test. At 16:36:57
   the operator reported that the heater shut off completely and suddenly.
   The cause and whether this was a normal control pause are not yet known.
+- At 16:39:47 the operator opened the door to cool the room and reported the
+  fan starting slowly. At 16:41:04 the fan slowed to a stop, then at 16:41:19
+  it was spinning up again with the pump audible. At 16:42:36 it had spun
+  down to off, with no pump audible. At 16:43:08 the operator heard one "erp",
+  then the fan and pump. At 16:43:32 the pump was running and fan speed varied.
+  At 16:44:02 another "erp" was heard; the operator thought it might be trying
+  to relight, but ignition was not confirmed.
 - A continuation recorder is scheduled to start after the current recorder
   ends, writing `08-heat-continuation-2026-12-15.csv`. Check both processes
   and file timestamps; there may be a gap at the transition. These observations
