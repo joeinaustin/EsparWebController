@@ -36,6 +36,12 @@ push the update to `main`.
 - At 16:45:21 the fan sped up. At 16:45:55 the operator reported that it had
   been blowing warm air, then slowed to off; at 16:46:11 it remained off.
   At 16:46:31 the operator heard an "erp" and the fan started again.
+- At 16:48:27 the door remained open to keep the room cool, and the operator
+  reported the fan speeding up from slow; at 16:48:38 it slowed toward off.
+  At 16:49:07 it was spinning up again; it was slow at 16:49:55 and stopped at
+  16:50:34. The operator could not hear the pump well with the door open, so
+  pump status is uncertain. After the stop, the operator heard an "erp"; at
+  16:51:02 another "erp" was heard and the fan started.
 - A continuation recorder is scheduled to start after the current recorder
   ends, writing `08-heat-continuation-2026-12-15.csv`. Check both processes
   and file timestamps; there may be a gap at the transition. These observations
