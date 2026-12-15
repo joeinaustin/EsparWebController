@@ -4,6 +4,7 @@
 #include <WebServer.h>
 #include <WiFi.h>
 #include <mcp2515.h>
+#include <new>
 
 #include "../hardware_config.h"
 
@@ -26,10 +27,15 @@ constexpr uint16_t MAX_SETPOINT_F = 99;
 constexpr size_t TX_CAPACITY = 48;
 constexpr size_t FRAME_CAPACITY = 100;
 constexpr size_t ERROR_CAPACITY = 12;
+constexpr size_t CAPTURE_CAPACITY = 2048;
+constexpr size_t CAPTURE_BATCH = 32;
+constexpr size_t CAPTURE_HEAP_RESERVE = 65536;
 
 enum class Mode : uint8_t { Off, Fan, Heat };
 enum class Phase : uint8_t { Idle, Waking, Running, Stopping };
 enum class Diag : uint8_t { Idle, First, Consecutive };
+enum class CaptureMode : uint8_t { None, Device, Browser };
+enum class CaptureStop : uint8_t { None, User, Full, CounterLimit };
 
 struct FrameEntry {
   can_frame frame;
@@ -102,6 +108,17 @@ FrameEntry frames[FRAME_CAPACITY] = {};
 size_t frame_head = 0;
 size_t frame_count = 0;
 uint32_t frame_total = 0;
+FrameEntry* capture_frames = nullptr;
+CaptureMode capture_mode = CaptureMode::None;
+CaptureStop capture_stop = CaptureStop::None;
+bool capture_active = false;
+bool capture_error_check_pending = false;
+uint32_t capture_id = 0;
+uint32_t capture_started = 0;
+uint32_t capture_total = 0;
+uint32_t capture_overflows = 0;
+size_t capture_head = 0;
+size_t capture_count = 0;
 ErrorEntry errors[ERROR_CAPACITY] = {};
 size_t error_head = 0;
 size_t error_count = 0;
@@ -119,7 +136,14 @@ void addError(const char* message) {
   snprintf(errors[index].text, sizeof(errors[index].text), "%s", message);
 }
 
+void stopCapture(CaptureStop reason) {
+  capture_active = false;
+  capture_stop = reason;
+  capture_error_check_pending = true;
+}
+
 void rememberFrame(const can_frame& frame, bool tx) {
+  const uint32_t now = millis();
   size_t index = (frame_head + frame_count) % FRAME_CAPACITY;
   if (frame_count == FRAME_CAPACITY) {
     index = frame_head;
@@ -127,8 +151,23 @@ void rememberFrame(const can_frame& frame, bool tx) {
   } else {
     ++frame_count;
   }
-  frames[index] = {frame, millis(), tx};
+  frames[index] = {frame, now, tx};
   ++frame_total;
+  if (!capture_active) return;
+  index = (capture_head + capture_count) % CAPTURE_CAPACITY;
+  if (capture_count == CAPTURE_CAPACITY) {
+    index = capture_head;
+    capture_head = (capture_head + 1) % CAPTURE_CAPACITY;
+  } else {
+    ++capture_count;
+  }
+  capture_frames[index] = {frame, now, tx};
+  ++capture_total;
+  if (capture_mode == CaptureMode::Device && capture_count == CAPTURE_CAPACITY) {
+    stopCapture(CaptureStop::Full);
+  } else if (capture_total == INT32_MAX) {
+    stopCapture(CaptureStop::CounterLimit);
+  }
 }
 
 bool fresh(uint32_t now, uint32_t then, uint32_t limit) {
@@ -503,7 +542,7 @@ button,select,input{font:inherit;padding:10px;border-radius:6px;min-height:44px}
 <div class="field"><label for="timerDisplay">Heating time limit</label><div class="timer-control"><input id="timerDisplay" type="text" value="&#8734; (no limit)" readonly><div class="timer-arrows"><button type="button" id="timerUp" aria-label="Increase time limit by 10 minutes">&#9650;</button><button type="button" id="timerDown" aria-label="Decrease time limit by 10 minutes">&#9660;</button></div></div></div>
 <div class="buttons"><button id="heat">Heat / update settings</button><button id="fan">Fan only</button><button id="off">OFF</button></div>
 <p id="message" role="status"></p><p>OFF is a request, not proof of shutdown. Browser disconnect does not stop the heater.</p></div>
-<p><a href="/settings">Settings</a> | <a href="/frames">Last 100 CAN messages</a> | <a href="/errors">Last 12 errors</a></p>
+<p><a href="/settings">Settings</a> | <a href="/capture">CAN capture</a> | <a href="/frames">Last 100 CAN messages</a> | <a href="/errors">Last 12 errors</a></p>
 <script>
 let initialized=false,timerMinutes=0,timerDirty=false,unit='F',refreshBusy=false;
 function toF(value,fromUnit){return fromUnit==='C'?value*9/5+32:value}
@@ -541,6 +580,8 @@ catch(e){document.querySelector('#message').textContent='Request failed. Heater 
 for(const m of ['heat','fan','off'])document.querySelector('#'+m).onclick=()=>action(m);
 refresh();setInterval(refresh,1000);
 </script></body></html>)HTML";
+
+#include "capture_page.h"
 
 const char SETTINGS_HTML[] PROGMEM = R"HTML(<!doctype html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Heater settings</title>
@@ -762,6 +803,108 @@ void control() {
   respond(200, "Starting: waiting for idle and, for heat, a valid intake reading.");
 }
 
+void startCapture() {
+  if (!can_ready) { respond(503, "CAN unavailable; capture cannot start."); return; }
+  if (capture_frames != nullptr) {
+    respond(409, "Stop and clear the previous capture before starting another."); return;
+  }
+  const String mode = server.arg("mode");
+  if (mode != "device" && mode != "browser") { respond(400, "Invalid capture storage."); return; }
+  if (ESP.getFreeHeap() < sizeof(FrameEntry) * CAPTURE_CAPACITY + CAPTURE_HEAP_RESERVE) {
+    respond(503, "Insufficient free memory for capture."); return;
+  }
+  capture_frames = new (std::nothrow) FrameEntry[CAPTURE_CAPACITY];
+  if (capture_frames == nullptr) { respond(503, "Could not allocate capture memory."); return; }
+  capture_mode = mode == "device" ? CaptureMode::Device : CaptureMode::Browser;
+  capture_stop = CaptureStop::None;
+  capture_head = 0;
+  capture_count = 0;
+  capture_total = 0;
+  capture_overflows = 0;
+  capture_error_check_pending = false;
+  uint32_t next_id;
+  do { next_id = esp_random(); } while (next_id == 0 || next_id == capture_id);
+  capture_id = next_id;
+  capture_started = millis();
+  capture_active = true;
+  respond(200, "Capture started.");
+}
+
+void stopCaptureRequest() {
+  if (!capture_active) { respond(409, "Capture is not running."); return; }
+  stopCapture(CaptureStop::User);
+  respond(200, "Capture stopped.");
+}
+
+void clearCapture() {
+  if (capture_active) { respond(409, "Stop the capture before clearing it."); return; }
+  if (capture_error_check_pending) { respond(409, "Wait for the final CAN error check."); return; }
+  delete[] capture_frames;
+  capture_frames = nullptr;
+  capture_mode = CaptureMode::None;
+  capture_stop = CaptureStop::None;
+  capture_head = 0;
+  capture_count = 0;
+  capture_total = 0;
+  capture_overflows = 0;
+  respond(200, "Capture cleared.");
+}
+
+void sendCapture() {
+  long from = 0;
+  if (server.hasArg("from") && !parseNumber(server.arg("from"), 0, INT32_MAX, from)) {
+    respond(400, "Invalid capture position."); return;
+  }
+  if (static_cast<uint32_t>(from) > capture_total) {
+    respond(409, "Capture position is no longer available."); return;
+  }
+  const uint32_t first = capture_total - static_cast<uint32_t>(capture_count);
+  uint32_t next = static_cast<uint32_t>(from) < first ? first : static_cast<uint32_t>(from);
+  const uint32_t end = min(capture_total, next + static_cast<uint32_t>(CAPTURE_BATCH));
+  const char* mode = capture_mode == CaptureMode::Device ? "device" :
+      capture_mode == CaptureMode::Browser ? "browser" : "none";
+  const char* stop = capture_stop == CaptureStop::User ? "user" :
+      capture_stop == CaptureStop::Full ? "full" :
+      capture_stop == CaptureStop::CounterLimit ? "counter_limit" : "none";
+  static char body[4096];
+  int used = snprintf(body, sizeof(body),
+      "{\"id\":%lu,\"mode\":\"%s\",\"active\":%s,\"total\":%lu,\"first\":%lu,"
+      "\"overflows\":%lu,\"checking\":%s,\"stop\":\"%s\",\"unit\":\"%s\",\"frames\":[",
+      static_cast<unsigned long>(capture_mode == CaptureMode::None ? 0 : capture_id), mode,
+      capture_active ? "true" : "false", static_cast<unsigned long>(capture_total),
+      static_cast<unsigned long>(first), static_cast<unsigned long>(capture_overflows),
+      capture_error_check_pending ? "true" : "false", stop, web_settings.celsius ? "C" : "F");
+  if (used < 0 || static_cast<size_t>(used) >= sizeof(body)) {
+    respond(500, "Could not format capture metadata."); return;
+  }
+  bool comma = false;
+  while (next < end) {
+    const FrameEntry& entry = capture_frames[(capture_head + next - first) % CAPTURE_CAPACITY];
+    char data[17] = {};
+    if ((entry.frame.can_id & CAN_RTR_FLAG) == 0) {
+      for (uint8_t i = 0; i < entry.frame.can_dlc && i < 8; ++i)
+        snprintf(data + i * 2, sizeof(data) - i * 2, "%02X", entry.frame.data[i]);
+    }
+    const int written = snprintf(body + used, sizeof(body) - used, "%s[%lu,%u,%lu,%u,\"%s\"]",
+        comma ? "," : "", static_cast<unsigned long>(entry.time - capture_started),
+        entry.tx ? 1 : 0, static_cast<unsigned long>(entry.frame.can_id),
+        entry.frame.can_dlc, data);
+    if (written < 0 || static_cast<size_t>(written) >= sizeof(body) - static_cast<size_t>(used)) {
+      respond(500, "Could not format capture frames."); return;
+    }
+    used += written;
+    comma = true;
+    ++next;
+  }
+  const int written = snprintf(body + used, sizeof(body) - used, "],\"next\":%lu}",
+                               static_cast<unsigned long>(next));
+  if (written < 0 || static_cast<size_t>(written) >= sizeof(body) - static_cast<size_t>(used)) {
+    respond(500, "Could not finish capture response."); return;
+  }
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", body);
+}
+
 void sendFrames() {
   String text;
   text.reserve(FRAME_CAPACITY * 80);
@@ -851,12 +994,17 @@ void setup() {
   }
   server.on("/", HTTP_GET, [] { server.send_P(200, "text/html; charset=utf-8", INDEX_HTML); });
   server.on("/settings", HTTP_GET, [] { server.send_P(200, "text/html; charset=utf-8", SETTINGS_HTML); });
+  server.on("/capture", HTTP_GET, [] { server.send_P(200, "text/html; charset=utf-8", CAPTURE_HTML); });
   server.on("/frames", HTTP_GET, [] { server.send_P(200, "text/html; charset=utf-8", LIST_HTML); });
   server.on("/errors", HTTP_GET, [] { server.send_P(200, "text/html; charset=utf-8", LIST_HTML); });
   server.on("/api/status", HTTP_GET, sendStatus);
   server.on("/api/settings", HTTP_GET, sendSettings);
   server.on("/api/settings", HTTP_POST, updateSettings);
   server.on("/api/control", HTTP_POST, control);
+  server.on("/api/capture", HTTP_GET, sendCapture);
+  server.on("/api/capture/start", HTTP_POST, startCapture);
+  server.on("/api/capture/stop", HTTP_POST, stopCaptureRequest);
+  server.on("/api/capture/clear", HTTP_POST, clearCapture);
   server.on("/api/frames", HTTP_GET, sendFrames);
   server.on("/api/errors", HTTP_GET, sendErrors);
   server.begin();
@@ -868,7 +1016,7 @@ void loop() {
   if (can_ready) {
     receiveFrames();
     const uint32_t now = millis();
-    if (now - last_error_poll >= 250) {
+    if (capture_error_check_pending || now - last_error_poll >= (capture_active ? 20 : 250)) {
       last_error_poll = now;
       const uint8_t flags = can.getErrorFlags();
       if (flags != 0 && flags != last_error_flags) {
@@ -877,7 +1025,11 @@ void loop() {
         addError(message);
       }
       last_error_flags = flags;
-      if (flags & (MCP2515::EFLG_RX0OVR | MCP2515::EFLG_RX1OVR)) can.clearRXnOVRFlags();
+      if (flags & (MCP2515::EFLG_RX0OVR | MCP2515::EFLG_RX1OVR)) {
+        if (capture_active || capture_error_check_pending) ++capture_overflows;
+        can.clearRXnOVRFlags();
+      }
+      capture_error_check_pending = false;
       if ((flags & MCP2515::EFLG_TXBO) && phase != Phase::Idle && phase != Phase::Stopping)
         failAndStop("CAN bus-off; OFF delivery cannot be confirmed");
     }

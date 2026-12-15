@@ -39,6 +39,28 @@ until the heater reports cooldown or idle. If communication is lost, the
 heater state is shown as unknown; a reported idle is not independent proof
 that the heater physically stopped.
 
+The **CAN capture** page offers two session modes:
+
+- **Browser / PC:** the ESP32 keeps a rolling 2,048-frame buffer while the
+  page collects the full session in browser memory. Keep the page open and
+  connected; a stream gap is shown if the browser falls behind. Leaving or
+  reloading loses browser-held frames, and browser memory is finite.
+- **ESP32 memory:** capture stops when the 2,048-frame buffer fills. It can
+  be viewed again from the page until cleared or the ESP32 resets.
+
+Start and stop the capture from that page, then download the displayed
+session as CSV. Clear an old session explicitly before starting another.
+CSV rows include elapsed time, RX or TX queued, identifier, frame type, DLC,
+data, and a best-effort interpretation based on the
+[upstream protocol reference](https://github.com/TrooperDuper/espar-airtronic-esphome/blob/main/docs/protocol-reference.md).
+The export also records capture state, detected stream gaps, and MCP2515
+receive-overflow indications. An overflow indicates missing bus traffic, but
+does not reveal how many frames were lost. Frames lost before the MCP2515
+reports them, transmit delivery failures, browser crashes, reset, and other
+failures may not be detected; this is not a guaranteed lossless bus trace.
+Capturing or downloading alongside heater control has not been validated on
+hardware.
+
 The sketch uses experimental UDS `FD01` intake readings as the source for the
 temperature sent during HEAT, applying the independently observed 3 °C intake
 correction. It waits for a valid reading before starting heat and attempts

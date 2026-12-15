@@ -398,6 +398,11 @@ Description 25.2953.90.0001.0B, section 4.1.
   layouts, temperature conversion, timer changes, and status indications.
   The mock-up was not connected to the firmware or heater; the sketch has
   **not** been flashed, simulated on a CAN bus, or tested on this heater.
+- A separate CAN capture page supports browser-held streaming or a bounded
+  2,048-frame ESP32 buffer, a scrollable decoded view, and CSV export. Gaps
+  and MCP2515 overflow indications are reported, but capture is not guaranteed
+  lossless. Verify capture throughput and its effect on control timing with
+  simulated traffic before testing on a heater. See `README.md` for limits.
 - A known shutdown concern remains: OFF clears the software transmit queue,
   but does not abort commands already queued in the MCP2515. The successful
   earlier heat test had the same limitation; it was not observed to cause a
