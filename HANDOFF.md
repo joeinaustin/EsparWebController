@@ -47,6 +47,10 @@ push the update to `main`.
   again. The last room reading at 16:51 was approximately 65.8 F with a 70 F
   setpoint. At 16:53:49 the fan and pump started again. The cause of the
   repeated cycling is not established.
+- At 16:56 the operator reported the heater off and the red LED out, possibly
+  because the 20-minute timer expired. The capture showed an OEM OFF command
+  (`0x54` starting `08 00`) and heater status `0x2C4` state `03` (idle).
+  Timer expiry was not independently confirmed.
 - A continuation recorder is scheduled to start after the current recorder
   ends, writing `08-heat-continuation-2026-12-15.csv`. Check both processes
   and file timestamps; there may be a gap at the transition. These observations
