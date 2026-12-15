@@ -460,6 +460,34 @@ Description 25.2953.90.0001.0B, section 4.1.
 - Build command:
   `arduino-cli compile --fqbn esp32:esp32:esp32c3 .\heater_web`.
 
+## Web controller bench test (2026-12-15, phone UI, serial monitored)
+
+Flashed the Arduino IDE build of `heater_web` unchanged (merged image at offset
+0, COM17) and drove it from a phone on the ESP32 access point
+(`http://192.168.4.1/`). Serial showed only boot text, `ERROR:` and `Stopping:`.
+
+- Boot, settings and capture pages: clean. Zero frames before the link starts is
+  normal because the heater is silent until the ESP32 transmits.
+- Fan only: spun up, held, stopped on OFF. No fault.
+- Heat start at 65 F setpoint: heater lit and ran. Fault never appeared.
+- OFF: page showed "shutting down", fan slowed then sped up (cooldown purge),
+  then idle with no fault.
+
+Anomalies to fix before more heat testing:
+- Serial repeats `MCP2515 error flags 0x40` (RX0OVR, receive buffer overflow)
+  during all runs, with `0x05` then `0x45` at link start. The sketch is not
+  draining the MCP2515 fast enough, so heater frames are dropped.
+- The heater did not throttle when the status temperature passed the setpoint
+  (status 66.2 F vs 65 F set, UDS higher, fan not slowing). Likely the room
+  value sent in `0x54` D5/D6 does not track the real temperature (see the
+  temperature research above).
+- Lowering the setpoint to 64 while heating: fan dipped, rose, heater shut off
+  by itself, then spun up again. No `Stopping:` line, so it was not a sketch
+  stop. Unclear whether this is normal heater cycling or a missed or misread
+  frame caused by the overflow.
+- Random brief "erp" noise from the heater, not tied to state changes. Not heard
+  in earlier runs of the plain test sketches.
+
 ## Earlier proposed regulated-temperature test
 
 - Next sketch: `heat_regulated_test/heat_regulated_test.ino` (compiles; NOT yet
