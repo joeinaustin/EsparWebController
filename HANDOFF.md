@@ -485,8 +485,62 @@ Anomalies to fix before more heat testing:
   by itself, then spun up again. No `Stopping:` line, so it was not a sketch
   stop. Unclear whether this is normal heater cycling or a missed or misread
   frame caused by the overflow.
-- Random brief "erp" noise from the heater, not tied to state changes. Not heard
-  in earlier runs of the plain test sketches.
+- Random brief "erp" noise from the heater, not tied to state changes. Also
+  heard during earlier tests with the plain test sketches, so it is probably
+  unrelated to the web controller (likely mechanical: blower or fuel pump).
+  Do not treat it as a web-controller fault.
+
+### Detailed timeline (times local, 2026-12-15)
+
+1. 13:39 Flashed `heater_web.ino.merged.bin` from the Arduino IDE build folder
+   with PlatformIO's `esptool.exe --chip esp32c3 --port COM17 --baud 460800
+   write_flash 0x0 <merged.bin>`; hash verified. Boot line:
+   `Heater web controller ready at http://192.168.4.1/; no automatic heat start`.
+2. 13:44 Phone joined the ESP32 access point and opened the page. Status showed
+   "unknown" (expected: no frames before the heater link starts). Serial quiet.
+3. Capture page: started, 20 s, stopped. Zero frames (expected). Serial clean.
+4. 13:50 Fan only: spun up, ran until OFF, spun down on OFF. Page showed UDS 56
+   and heater status temp 50.7. No fault. Serial: `MCP2515 error flags 0x05`,
+   `0x45`, then `0x40` repeating.
+5. 13:52 Heat start at 65 F setpoint (room about 51 F). Heater lit and ran for
+   about 20 minutes. Fan and output temperature climbed. UDS exceeded the 65 F
+   setpoint, status temp trailed UDS by several degrees (63.9, then 65.5, 66.0,
+   66.2 and still rising) with the fan not slowing. Serial: `0x40` only.
+6. 14:14 Setpoint lowered to 64 and "heat/update" pressed. Serial still `0x40`
+   only, no `Stopping:`. Heater: fan briefly slowed, then sped up to a higher
+   point, status temp steady, heater then shut off entirely, then spun back up
+   and down again. Operator concluded this was not right.
+7. 14:21 OFF pressed. Page showed "shutting down", fan slowed then sped up
+   (cooldown purge), 14:24 mode idle, no fault. OFF worked as expected on the
+   bench (the MCP2515 queue concern from earlier was not observed here, but it
+   was not specifically stress-tested).
+
+### Interpretation and open questions
+
+- Serial output in this build is limited to boot, `ERROR:` and `Stopping:`;
+  heater state came from the phone page and the operator. The sketch did not
+  print `Stopping:` at any time, so all stops were from the heater or the OFF
+  button, not from a sketch safety.
+- `0x40` is EFLG RX0OVR. It appeared in every run, so incoming frames are being
+  lost. Fix the receive path (drain RXB0/RXB1 every loop, check the interrupt or
+  status register, avoid blocking work in the loop) before relying on the page
+  data or any stop logic.
+- No throttling at the setpoint suggests the room value in `0x54` D5/D6 does not
+  follow the real room temperature. Compare with the research above: the heater
+  regulates on the value sent, and a wrong or constant value gives full power.
+- Whether the shutoff after the 64 F update was normal control-pause cycling or
+  a missed or misread frame is unresolved. Next time capture the frames on the
+  capture page around a setpoint change.
+
+### Next steps
+
+1. Fix the RX overflow and room-temperature value, then rebuild in the Arduino IDE.
+2. Repeat: heat start, setpoint just below the real room temperature, confirm
+   the heater throttles or pauses, then raise the setpoint and confirm it
+   resumes. Watch serial for `0x40`.
+3. Run the capture page during a setpoint change and export the CSV.
+4. Keep an attended bench setup: safe exhaust, a way to cut power, OEM controller
+   disconnected.
 
 ## Earlier proposed regulated-temperature test
 
