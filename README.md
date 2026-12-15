@@ -9,6 +9,10 @@ the next. The USB serial console also offers one allowlisted, guarded,
 60-second fan-only test; it does not offer heat/start commands or arbitrary
 CAN writes.
 
+**Heater:** Espar Airtronic S3 B2L gasoline 12 V (same model as the original
+project, TrooperDuper/espar-airtronic-esphome). See
+[HANDOFF.md](./HANDOFF.md) for details.
+
 ## Hardware
 
 This sketch expects an **MCP2515 CAN controller** connected over SPI. A board

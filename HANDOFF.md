@@ -8,6 +8,18 @@ push the update to `main`.
 - Repository: `joeinaustin/EsparWebController`
 - Branch: `main`
 
+## Heater model
+
+- **Espar Airtronic S3, B2L gasoline, 12 V.** This is the same model the
+  original project (TrooperDuper/espar-airtronic-esphome) was confirmed on, so
+  its CAN protocol docs apply directly (500 kbps, 11-bit IDs).
+- Controlled over CAN by the ESP32 only (OEM controller disconnected; two
+  controllers cause fault P000342).
+- Temperature source: while heating the heater mirrors the room temperature
+  we send in `0x54` D5/D6; idle shows its own intake sensor (see "Heat start
+  test"). Whether it regulates on that sent value is still being researched.
+  No external sensor is fitted.
+
 ## Current status
 
 - The ESP32-C3 SuperMini is wired to the 5 V MCP2515/TJA1050 module through an
@@ -317,6 +329,37 @@ https://github.com/TrooperDuper/espar-airtronic-esphome
 Fix made: the freshness check must use signed time differences, or a frame
 stamped after the loop's `now` makes the heater look stale.
 
+## Heat start test (verified 2026-12-14)
+
+Sketch: `heat_start_80F_success/heat_start_80F_success.ino` (keep unchanged;
+copy for new tests). Capture: `captures/heat-start-80F-success-2026-12-14.txt`.
+
+- Boot runs HELLO, then HEAT is sent once the heater reports plain IDLE.
+  `0x54` HEAT = `01 05 <setpoint LE, 0.1 C> <room word LE> 00 00`; 80 F =
+  267 = `0B 01`. Init burst, `0x55-0x57`, `0x60D` and the `0x65` burst are the
+  same as in the fan test.
+- Heater reported STARTUP/IDLE `0x03` -> HEATING `0x09` within seconds, then
+  D2 = `0x20` (altitude-compensation / pre-glow flag), fault `0x00`, steady
+  until OFF at ~13.5 min. The user heard the fan, saw it cycle, and the
+  heater kept burning.
+- After OFF: IDLE with D2 = `0x08` (cooldown / blower after-run).
+- **Temperature finding:** while HEATING, `0x2C4` D5/D6 stayed at the room word
+  we sent (our echo, 11.3 C). The moment we sent OFF it jumped to the heater's
+  real intake reading, 20.8 C, and then fell slowly during cooldown. So while
+  heating the heater mirrors the room temperature we send, and idle shows the
+  intake sensor (minus about 3 K per upstream). This heater has no external
+  sensor. Sending a fixed echo means the heater never sees the room warm up;
+  next test should send a real value (for example the idle intake reading).
+- Bugs fixed on the way: unsigned time differences (`now` captured before
+  serial/RX handling made fresh frames look stale, or "90 s" timers expire at
+  once). Read the clock after `receiveFrames()` and `readSerial()`, or use
+  signed differences.
+- No time limit and a 90 s "must reach HEATING" safety. Stop with serial
+  `OFF`/`STOP`. A script that is moved to the background can end while the
+  sketch keeps running, so always confirm with `STATUS` that phase leaves
+  RUNNING.
+- Setpoint is compiled in (`HEAT_SETPOINT_X10`); no live TEMP command yet.
+
 ## Project references
 
 - [Original project (TrooperDuper/espar-airtronic-esphome)](https://github.com/TrooperDuper/espar-airtronic-esphome)
@@ -329,6 +372,13 @@ stamped after the loop's `now` makes the heater look stale.
 
 ## Update history
 
+- **2026-12-14 (later):** Fan-only test passed (heater FAN `0x21`, 60 s, back
+  to IDLE). Heat start test passed at 80 F with no time limit (HEATING `0x09`,
+  fault `0x00`, about 13.5 min, stopped by OFF). Saved as
+  `fan_only_success/` and `heat_start_80F_success/` with captures. Found that
+  the heater mirrors the room temperature we send while heating and shows its
+  intake temperature (20.8 C) when idle. Next: research how it measures
+  temperature and add live `TEMP` / `ROOM` serial commands.
 - **2026-12-14:** Added newline-terminated USB serial controls for the fixed
   packet-test sequence, built and uploaded to COM17, and verified the command
   and review gates. Completed all nine packets with review between sends; the

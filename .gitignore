@@ -5,3 +5,5 @@
 /.pio/
 /mcp2515_spi_test/.pio/
 /fan_only_test/.pio/
+/fan_only_success/.pio/
+/heat_start_80F_success/.pio/
