@@ -360,6 +360,43 @@ copy for new tests). Capture: `captures/heat-start-80F-success-2026-12-14.txt`.
   RUNNING.
 - Setpoint is compiled in (`HEAT_SETPOINT_X10`); no live TEMP command yet.
 
+## Temperature sensing research (2026-12-14)
+
+Sources: TrooperDuper `docs/protocol-reference.md`, `docs/uds-diagnostics.md`,
+`docs/experiments/heater-regulation.md`; farnham26 `esphome-s3-hydronic-cs`
+`docs/research.md` (Hydronic, no room word); Eberspaecher Airtronic 3 Technical
+Description 25.2953.90.0001.0B, section 4.1.
+
+- The heater regulates on the room value the controller sends in `0x54`
+  D5/D6, `(C + 50) * 10` little-endian, and mirrors it in `0x2C4` D5/D6.
+  UDS `FD45` word 2 is the regulating temperature and equals that sent value.
+- Idle/fault: `0x2C4` D5/D6 is the heater's own intake air sensor minus 3.0 K.
+- It modulates: power demand falls as room approaches setpoint; room above
+  setpoint gives a control pause (D1 stays `0x09`); minimum output otherwise.
+- `FE FF` in D5/D6 while heating makes it regulate on 0.0 C (full power). A
+  constant wrong value does the same.
+- Init `0x63` D2: `01` = control-unit sensor, `00` = none. `00` plus a real room
+  value is untested. An external sensor needs EasyScan coding. Not confirmed
+  whether the heater falls back to its intake sensor on its own.
+- **Our 80 F run sent a stale 11.3 C room word (about 9 K below the real
+  20.8 C), so the heater believed the room was cold. It ran with the wrong
+  input.** The next test must send a real room value.
+- Recommendation (no external sensor): keep `0x63` D2 = `01`; send the intake
+  reading (idle `0x2C4` temp, or UDS `FD01` word 2 minus 3.0 K) as the room
+  value, kept current. Example: 20.8 C = 708 = `C4 02`.
+
+## Next step (for whichever computer continues)
+
+- Next sketch: `heat_regulated_test/heat_regulated_test.ino` (compiles; NOT yet
+  flashed or run). Copy of the heat success sketch plus `TEMP <F>`,
+  `ROOM <F>|AUTO`, and a real room temperature (last idle intake reading) in
+  `0x54` D5/D6. Plan: wake, HEAT at a setpoint near the real room temperature,
+  watch whether `0x2C4` D1 stays HEATING and temp tracks the sent room value,
+  then try ROOM above/below setpoint to see modulation/pause. Stop with `OFF`
+  and wait for IDLE `sub=0x00` (about 4 min cooldown).
+- Open question: does `0x63` D2 = `00` make the heater use its intake sensor?
+  Untested; keep `01`.
+
 ## Project references
 
 - [Original project (TrooperDuper/espar-airtronic-esphome)](https://github.com/TrooperDuper/espar-airtronic-esphome)
