@@ -33,6 +33,9 @@ push the update to `main`.
   then the fan and pump. At 16:43:32 the pump was running and fan speed varied.
   At 16:44:02 another "erp" was heard; the operator thought it might be trying
   to relight, but ignition was not confirmed.
+- At 16:45:21 the fan sped up. At 16:45:55 the operator reported that it had
+  been blowing warm air, then slowed to off; at 16:46:11 it remained off.
+  At 16:46:31 the operator heard an "erp" and the fan started again.
 - A continuation recorder is scheduled to start after the current recorder
   ends, writing `08-heat-continuation-2026-12-15.csv`. Check both processes
   and file timestamps; there may be a gap at the transition. These observations
