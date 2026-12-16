@@ -8,7 +8,7 @@ push the update to `main`.
 - Repository: `joeinaustin/EsparWebController`
 - Branch: `main`
 
-## OEM heater test in progress (2026-12-15)
+## OEM heater test (2026-12-15)
 
 - Earlier wake, fan-only, fan-off and heat-start captures are in
   [captures/oem](./captures/oem). The earlier heat-hold capture stopped at
@@ -16,8 +16,8 @@ push the update to `main`.
 - A retry started after reboot, but its recorder stopped between chat turns.
   The resulting `05-heat-retry` and `06-heat-recovery` files contain partial
   captures with a gap. Do not treat them as one continuous recording.
-- A detached listen-only capture is running as `07-cooldown-2026-12-15.csv`;
-  it captures the subsequent idle-to-heat test. The OEM controller was set to
+- The listen-only `07-cooldown-2026-12-15.csv` capture recorded the
+  subsequent idle-to-heat test. The OEM controller was set to
   75 F for 20 minutes. The operator reported fan and pump starting at about
   16:24, an "erp" at 16:25:47, and warm air at 16:26:44.
 - At 16:35:30 the operator entered a 70 F setpoint for 20 minutes. At 16:35:49
@@ -50,11 +50,10 @@ push the update to `main`.
 - At 16:56 the operator reported the heater off and the red LED out, possibly
   because the 20-minute timer expired. The capture showed an OEM OFF command
   (`0x54` starting `08 00`) and heater status `0x2C4` state `03` (idle).
-  Timer expiry was not independently confirmed.
-- A continuation recorder is scheduled to start after the current recorder
-  ends, writing `08-heat-continuation-2026-12-15.csv`. Check both processes
-  and file timestamps; there may be a gap at the transition. These observations
-  describe the test in progress, not a completed run.
+  Timer expiry was not independently confirmed. At 16:59:25 the operator
+  reported cooldown complete.
+- The continuation was recorded in `08-heat-continuation-2026-12-15.csv`;
+  there may be a gap at the transition between the two files.
 
 - During the active heat run, the listen-only
   [OEM capture](./captures/oem/07-cooldown-2026-12-15.csv) showed intervals of
@@ -63,6 +62,14 @@ push the update to `main`.
 - The `gs_usb` capture script does not currently report overflow counters, so
   its capture cannot be directly compared with the web controller's MCP2515
   overflow flags without further investigation.
+- Preliminary review: after the 70 F heat command, `0x54` remained in heat
+  mode while `0x2C4`'s second byte repeatedly alternated between `00` and
+  `20` as the reported room temperature fell below setpoint. The meaning of
+  that byte and the cause of the cycles are not confirmed. Similar cycling
+  occurred using the OEM controller, so it is not unique to the web sketch;
+  that does not rule out separate web-controller problems. Review the saved
+  capture for gaps, check the controller for faults, and investigate before
+  another heat run.
 
 ## Next session: web control, then Firefly RV-C capture
 
