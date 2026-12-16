@@ -111,8 +111,12 @@ push the update to `main`.
 - After cooldown, at 17:35:28 the operator reported setting 71 F for
   41 minutes. Listen-only capture `10-heat-71F-2026-12-15.csv` showed a
   71 F heat command. The operator reported the fan and pump starting at
-  17:36:10, then the fan stopping at 17:37:42. The controller
-  temperature-sensor error remains unresolved.
+  17:36:10, the fan stopping at 17:37:42, and the fan and pump starting again
+  at 17:38:10. An "erp" was heard at 17:38:29, the fan slowed at 17:38:48,
+  the pump was running at 17:38:59, and warm air was reported at 17:39:38.
+  The operator reported the fan and pump stopping at 17:39:56, then an "erp"
+  and fan and pump starting at 17:40:22.
+  The controller temperature-sensor error remains unresolved.
 
 ## Next session: web control, then Firefly RV-C capture
 
