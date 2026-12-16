@@ -95,8 +95,10 @@ push the update to `main`.
 - At 17:06 the operator reported a controller error, "Int temp sensor
   defective", and no heater errors. Whether the controller error is active or
   stored, and which sensor it denotes, have not been established. The operator
-  requested an 85 F, 15-minute test; do not assume the temperature reading or
-  regulation is reliable while the error remains unexplained.
+  proceeded with an 85 F, 15-minute test at about 17:10 despite the unresolved
+  error. The `09-heat-85F-2026-12-15.csv` capture recorded the heat command.
+  Do not assume the temperature reading or regulation is reliable while the
+  error remains unexplained.
 
 ## Next session: web control, then Firefly RV-C capture
 
