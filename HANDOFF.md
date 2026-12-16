@@ -10,15 +10,15 @@ push the update to `main`.
 
 ## Shared heater control and Firefly bridge
 
-The heater web sketch and the separate local Arduino project
-`../fireflybridge` now use the same `heater_control_core.h` for heater
+The heater web sketch and the separate Arduino project
+`fireflybridge/` now use the same `heater_control_core.h` for heater
 commands, safety checks, queue handling and OFF-before-setpoint timing. The
 web sketch retains its intake-derived room value. The Firefly project instead
 has functions for a verified Firefly room reading, HEAT, FAN, OFF and input
 loss; it has no web server and does not poll the heater intake for its room
 value. Its Firefly message decoder and command freshness policy are not yet
-implemented, so heater control remains disabled. Its separate project folder
-is outside this repository and is not included in its Git pushes.
+implemented, so heater control remains disabled. Its project folder is
+within this repository and is included in Git pushes.
 
 The shared-core refactor and bridge adapter have only mocked simulator and
 build validation, not hardware validation. Capture complete Firefly traffic,
