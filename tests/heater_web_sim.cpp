@@ -64,6 +64,7 @@ class String {
 struct SerialStub {
   void begin(int) {}
   void printf(const char*, ...) {}
+  void println(const char*) {}
 } Serial;
 
 struct SPISettings { SPISettings(uint32_t, int, int) {} };
@@ -95,8 +96,8 @@ struct SPIStub {
 constexpr uint32_t CAN_EFF_FLAG = 0x80000000, CAN_RTR_FLAG = 0x40000000;
 constexpr uint32_t CAN_EFF_MASK = 0x1FFFFFFF, CAN_SFF_MASK = 0x7FF;
 struct can_frame { uint32_t can_id = 0; uint8_t can_dlc = 0; uint8_t data[8] = {}; };
-enum CAN_CLOCK { MCP_8MHZ };
-enum CAN_SPEED { CAN_500KBPS };
+enum CAN_CLOCK { MCP_8MHZ, MCP_16MHZ };
+enum CAN_SPEED { CAN_500KBPS, CAN_250KBPS };
 struct SentFrame { can_frame frame; uint32_t time; };
 std::vector<SentFrame> completed;
 can_frame hardware_frame;
@@ -116,6 +117,7 @@ class MCP2515 {
   ERROR readMessage(can_frame*) { return ERROR_NOMSG; }
   ERROR reset() { return ERROR_OK; }
   ERROR setBitrate(CAN_SPEED, CAN_CLOCK) { return ERROR_OK; }
+  ERROR setListenOnlyMode() { return ERROR_OK; }
   void setNormalOneShotMode() {}
   uint8_t getErrorFlags() { return SPI.regs[0x2D]; }
   void clearRXnOVRFlags() { SPI.regs[0x2D] &= ~0xC0; }
@@ -139,12 +141,13 @@ class WebServer {
 
 class Preferences {
  public:
+  bool fail_ushort = false;
   bool begin(const char*, bool) { return true; }
   bool isKey(const char*) { return false; }
   size_t getBytesLength(const char*) { return 0; }
   size_t getBytes(const char*, void*, size_t) { return 0; }
   size_t putBytes(const char*, const void*, size_t size) { return size; }
-  size_t putUShort(const char*, uint16_t) { return sizeof(uint16_t); }
+  size_t putUShort(const char*, uint16_t) { return fail_ushort ? 0 : sizeof(uint16_t); }
   uint16_t getUShort(const char*, uint16_t fallback) { return fallback; }
 };
 struct IPStub { String toString() { return "127.0.0.1"; } };
@@ -156,6 +159,7 @@ struct WiFiStub {
 } WiFi;
 struct ESPStub { size_t getFreeHeap() { return 1000000; } } ESP;
 
+#ifndef HEATER_TEST_STUBS_ONLY
 #include "../heater_web/heater_web.ino"
 
 void complete(bool success = true) {
@@ -173,6 +177,7 @@ void fixture() {
   SPI.stuck_abort = false;
   completed.clear();
   server.args.clear();
+  settings.fail_ushort = false;
   can_ready = settings_ready = true;
   phase = Phase::Running;
   requested = Mode::Heat;
@@ -360,11 +365,26 @@ void test_clock_wrap() {
   assert(off && heat);
 }
 
+void test_rejected_updates_preserve_running_state() {
+  fixture();
+  settings.fail_ushort = true;
+  server.args = {{"mode", "heat"}, {"temperature", "75"}};
+  control();
+  assert(server.response == 500 && setpoint_f == 70 && phase == Phase::Running);
+
+  fixture();
+  server.args = {{"mode", "fan"}, {"temperature", "75"}};
+  control();
+  assert(server.response == 409 && setpoint_f == 70 && phase == Phase::Running);
+}
+
 int main() {
   test_order_and_delay();
   test_cancel_paths();
   test_transmit_failure_and_abort();
   test_timer_and_start();
   test_clock_wrap();
+  test_rejected_updates_preserve_running_state();
   puts("Heater web simulator: all tests passed");
 }
+#endif

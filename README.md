@@ -100,8 +100,10 @@ emulate electrical CAN behavior or replace hardware testing.
 
 Open `heater_web/heater_web.ino` in Arduino IDE, or build from its directory
 using `pio run`. It uses the parent folder's `hardware_config.h`; unlike the
-root sketch, it does not use `secrets.h`. It does not start heat automatically
-after a reset.
+root sketch, it does not use `secrets.h`. Its heater control is shared in
+`heater_control_core.h` with the separate Firefly bridge project; the web
+interface still uses its existing intake-derived room value. It does not start
+heat automatically after a reset.
 
 ## Hardware
 
