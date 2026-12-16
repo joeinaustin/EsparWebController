@@ -98,7 +98,8 @@ push the update to `main`.
   proceeded with an 85 F, 15-minute test at about 17:10 despite the unresolved
   error. The `09-heat-85F-2026-12-15.csv` capture recorded the heat command.
   Do not assume the temperature reading or regulation is reliable while the
-  error remains unexplained.
+  error remains unexplained. The operator reported the fan running high at
+  17:13:00 and air getting warmer at 17:13:17.
 
 ## Next session: web control, then Firefly RV-C capture
 
