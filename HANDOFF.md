@@ -106,7 +106,8 @@ push the update to `main`.
   an "erp", then the fan and pump started. At 17:20:18 the fan was running
   high. At 17:20:56 the operator reported hot air blowing; at 17:21:28 the
   controller showed 8 minutes left. At 17:23:00 it showed 7 minutes left,
-  with no reported on/off cycling like the previous run.
+  with no reported on/off cycling like the previous run. At 17:25:34 the
+  operator pressed OFF, and at 17:25:52 reported cooldown.
 
 ## Next session: web control, then Firefly RV-C capture
 
