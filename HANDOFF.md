@@ -70,6 +70,28 @@ push the update to `main`.
   that does not rule out separate web-controller problems. Review the saved
   capture for gaps, check the controller for faults, and investigate before
   another heat run.
+- Full capture review: the 65 F OEM run in `03` and early `04` requested
+  heat with room around 71-72 F and no fan, consistent with a control pause.
+  At 75 F, `07` subsequently held status `09 20 00` for about 10.5 minutes
+  before the 70 F change. The OEM sent OFF, then a 70 F heat command 7.7 s
+  later. Independent S3 research reports that a heat request during cooldown
+  can show state `09` while cooldown continues, so the first post-change stop
+  may be cooldown, not necessarily a failed ignition.
+- In `08`, while the OEM continuously requested 70 F, the status second byte
+  repeatedly changed `00`/`20` as the room reading fell from about 68.9 F to
+  65 F. No observed OEM `0x2C4` frame in the saved CSVs reported a nonzero
+  fault byte or fault state. Neither the status byte nor the fan sound alone
+  establishes actual flame, ignition failures, or normal regulation. `0x20`
+  is not a flame indicator according to the independent protocol reference;
+  the earlier in-chat inference that its appearance proved a burn was wrong.
+- The final OEM OFF occurred approximately 20 minutes after the 70 F heat
+  command, consistent with the controller timer. Capture files have gaps and
+  no live UDS flame/phase data, so missed faults and brief events cannot be
+  excluded. Ask a qualified technician to check stored faults and, if needed,
+  read flame state, operating phase, voltage, and pump data during a supervised
+  test; do not clear fault memory. See the independent
+  [protocol reference](https://github.com/TrooperDuper/espar-airtronic-esphome/blob/main/docs/protocol-reference.md)
+  and [UDS research](https://github.com/TrooperDuper/espar-airtronic-esphome/blob/main/docs/uds-diagnostics.md).
 
 ## Next session: web control, then Firefly RV-C capture
 
