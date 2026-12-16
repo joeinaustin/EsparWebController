@@ -99,7 +99,11 @@ push the update to `main`.
   error. The `09-heat-85F-2026-12-15.csv` capture recorded the heat command.
   Do not assume the temperature reading or regulation is reliable while the
   error remains unexplained. The operator reported the fan running high at
-  17:13:00 and air getting warmer at 17:13:17.
+  17:13:00 and air getting warmer at 17:13:17. At 17:14:46 the operator
+  reported accidentally pressing stop, then immediately restarting heat at
+  85 F for 20 minutes. At 17:16:02 the fan had spun down to a stop; at
+  17:16:14 the red heat-mode LED was still on. At 17:16:23 the operator heard
+  an "erp", then the fan and pump started.
 
 ## Next session: web control, then Firefly RV-C capture
 
