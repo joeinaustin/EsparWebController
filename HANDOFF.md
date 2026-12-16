@@ -92,6 +92,11 @@ push the update to `main`.
   test; do not clear fault memory. See the independent
   [protocol reference](https://github.com/TrooperDuper/espar-airtronic-esphome/blob/main/docs/protocol-reference.md)
   and [UDS research](https://github.com/TrooperDuper/espar-airtronic-esphome/blob/main/docs/uds-diagnostics.md).
+- At 17:06 the operator reported a controller error, "Int temp sensor
+  defective", and no heater errors. Whether the controller error is active or
+  stored, and which sensor it denotes, have not been established. The operator
+  requested an 85 F, 15-minute test; do not assume the temperature reading or
+  regulation is reliable while the error remains unexplained.
 
 ## Next session: web control, then Firefly RV-C capture
 
