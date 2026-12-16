@@ -22,6 +22,13 @@ a saved 45–99 °F setpoint (default: 70 °F), and an optional heating timer (d
 adjustable in 10-minute steps). Press **Heat / update settings** to apply a
 setpoint or time-limit change. Updating only the setpoint leaves the timer
 unchanged; changing the time limit restarts its elapsed counter.
+Changing a setpoint during HEAT requests OFF, then waits at least 7 seconds
+after an MCP2515-confirmed OFF transmission before requesting HEAT again.
+The timer continues during this wait unless its limit was changed. A subsequent
+OFF, unsafe or stale heater/temperature data, a transmit failure, bus-off,
+or timer expiry cancels the automatic restart. Starting HEAT from idle also
+requires an OFF transmission and the same delay. A CAN transmission
+confirmation does not prove that the heater applied the command.
 The settings page selects Fahrenheit or Celsius for every displayed temperature
 and configures the ESP32's Wi-Fi access point. Temperature units, network name,
 password, and setpoint are saved in ESP32 nonvolatile storage. Setpoints are
@@ -69,10 +76,10 @@ The control page shows the setpoint and room value in the most recent heat
 command accepted by the MCP2515, for up to five seconds. This is not proof of
 delivery; the room value is intake-derived, not the OEM controller's sensor.
 OFF delivery and shutdown cannot be guaranteed after a bus or power failure.
-The OFF path clears the software queue but does not abort frames already
-queued in the MCP2515; a previously queued command may still transmit after
-an OFF request. Do not connect this sketch to an operating heater until this
-is resolved and its shutdown behavior is validated.
+The OFF path clears the software queue and requests cancellation of pending
+MCP2515 transmissions before sending OFF. A frame already on the bus cannot
+be recalled. An abort failure disables CAN control and is reported as an
+unconfirmed shutdown. This behavior has not been validated on hardware.
 The `0x2C4` value shown during HEATING is an echo of the controller's value,
 not an independent room reading. No verified high/low burner state is
 available from `0x2C4`; the page shows HEATING without inferring power level.
@@ -80,11 +87,16 @@ Fault descriptions are best-effort categories from the original project's
 reverse-engineered protocol; unidentified bits are shown as `unk`.
 
 **Not validated on this heater:** do not rely on the sketch for unattended
-operation. First validate UDS decoding, timing, OFF behavior, and failure
-handling on a simulator, then conduct an attended bench test with safe exhaust
-ventilation and an independent emergency stop. Keep the OEM controller
+operation. Install and validate an external room-temperature sensor before the
+next web-controller test. Validate UDS decoding, CAN timing, OFF behavior, and
+failure handling on hardware before conducting an attended heater test with
+safe exhaust ventilation and an independent emergency stop. Keep the OEM controller
 disconnected when this sketch transmits. The ESP32 timer and browser are not
 independent safety devices; a browser disconnect does not stop heating.
+
+The host-side mocked controller tests can be run with
+`.\tests\run-heater-web-sim.ps1 -Compiler <path-to-g++.exe>`. They do not
+emulate electrical CAN behavior or replace hardware testing.
 
 Open `heater_web/heater_web.ino` in Arduino IDE, or build from its directory
 using `pio run`. It uses the parent folder's `hardware_config.h`; unlike the

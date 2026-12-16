@@ -20,6 +20,9 @@ constexpr uint32_t STOP_TIMEOUT_MS = 420000;
 constexpr uint32_t HEARTBEAT_MS = 100;
 constexpr uint32_t COMMAND_MS = 200;
 constexpr uint32_t TX_GAP_MS = 3;
+constexpr uint32_t TX_TIMEOUT_MS = 500;
+// Account for millisecond clock quantization when enforcing a 7-second gap.
+constexpr uint32_t SETPOINT_OFF_GAP_MS = 7001;
 constexpr uint32_t CONFIRM_TIMEOUT_MS = 90000;
 constexpr uint16_t DEFAULT_SETPOINT_F = 70;
 constexpr uint16_t MIN_SETPOINT_F = 45;
@@ -78,11 +81,15 @@ uint32_t last_burst = 0;
 uint32_t last_burst_frame = 0;
 uint8_t burst_index = 0;
 bool run_confirmed = false;
-bool off_attempted = false;
-uint32_t last_off_attempt = 0;
+bool run_command_transmitted = false;
+uint32_t run_command_transmitted_at = 0;
+bool off_transmitted = false;
+uint32_t off_transmitted_at = 0;
+bool restart_heat = false;
 uint32_t last_tx = 0;
-uint32_t tx_busy_since = 0;
-bool tx_busy = false;
+bool tx_inflight = false;
+uint32_t tx_inflight_at = 0;
+can_frame tx_inflight_frame = {};
 bool last_command_sent = false;
 can_frame last_sent_command = {};
 uint32_t last_command_sent_at = 0;
@@ -125,6 +132,9 @@ size_t capture_count = 0;
 ErrorEntry errors[ERROR_CAPACITY] = {};
 size_t error_head = 0;
 size_t error_count = 0;
+
+uint8_t readRegister(uint8_t address);
+void modifyRegister(uint8_t address, uint8_t mask, uint8_t value);
 
 void addError(const char* message) {
   Serial.printf("ERROR: %s\n", message);
@@ -193,7 +203,23 @@ bool plainIdle(uint32_t now) {
 void clearQueue() {
   tx_head = 0;
   tx_count = 0;
-  tx_busy = false;
+}
+
+bool abortPendingTransmit() {
+  constexpr uint8_t CANCTRL = 0x0F;
+  constexpr uint8_t ABAT = 0x10;
+  constexpr uint8_t TXREQ = 0x08;
+  modifyRegister(CANCTRL, ABAT, ABAT);
+  if ((readRegister(CANCTRL) & 0xF8) != 0x18) return false;
+  const uint32_t started = millis();
+  while ((readRegister(0x30) | readRegister(0x40) | readRegister(0x50)) & TXREQ) {
+    if (millis() - started >= TX_TIMEOUT_MS) return false;
+    delay(1);
+  }
+  modifyRegister(CANCTRL, ABAT, 0);
+  if ((readRegister(CANCTRL) & 0xF8) != 0x08) return false;
+  tx_inflight = false;
+  return true;
 }
 
 bool enqueue(uint16_t id, const uint8_t* data, uint8_t length) {
@@ -208,18 +234,27 @@ bool enqueue(uint16_t id, const uint8_t* data, uint8_t length) {
 }
 
 void beginStop(const char* reason) {
-  if (phase == Phase::Stopping) return;
+  if (phase == Phase::Stopping) {
+    restart_heat = false;
+    pending = Mode::Off;
+    return;
+  }
   Serial.printf("Stopping: %s\n", reason);
   requested = Mode::Off;
   pending = Mode::Off;
   diag = Diag::Idle;
   clearQueue();
   phase = Phase::Stopping;
-  off_attempted = false;
+  restart_heat = false;
+  off_transmitted = false;
   burst_index = 0;
   phase_started = millis();
   last_heartbeat = phase_started - HEARTBEAT_MS;
   last_command = phase_started - COMMAND_MS;
+  if (can_ready && !abortPendingTransmit()) {
+    can_ready = false;
+    addError("MCP2515 transmit abort failed; OFF delivery cannot be confirmed");
+  }
 }
 
 void failAndStop(const char* message) {
@@ -282,39 +317,70 @@ bool enqueueWake() {
   return true;
 }
 
+void transmitFailure(uint32_t now) {
+  if (phase != Phase::Stopping) {
+    failAndStop("CAN transmit failed; attempting OFF, shutdown is not confirmed");
+    return;
+  }
+  restart_heat = false;
+  pending = Mode::Off;
+  addError("CAN transmit failed during OFF; heater shutdown is not confirmed");
+  clearQueue();
+  last_command = now;
+  if (!abortPendingTransmit()) {
+    can_ready = false;
+    addError("MCP2515 transmit abort failed; OFF delivery cannot be confirmed");
+  }
+}
+
 void serviceTransmit(uint32_t now) {
-  if (!can_ready || tx_count == 0 || now - last_tx < TX_GAP_MS) return;
-  MCP2515::ERROR result = can.sendMessage(&tx_queue[tx_head]);
+  if (!can_ready) return;
+  if (tx_inflight) {
+    const uint8_t ctrl = readRegister(0x30);
+    if (ctrl & 0x08) {
+      if (now - tx_inflight_at >= TX_TIMEOUT_MS) transmitFailure(now);
+      return;
+    }
+    const uint8_t interrupts = readRegister(0x2C);
+    if ((ctrl & 0x70) || !(interrupts & MCP2515::CANINTF_TX0IF)) {
+      transmitFailure(now);
+      return;
+    }
+    tx_inflight = false;
+    if (!off_transmitted && tx_inflight_frame.can_id == 0x54 &&
+        tx_inflight_frame.data[0] == 0 && tx_inflight_frame.data[1] == 0) {
+      off_transmitted = true;
+      off_transmitted_at = millis();
+    }
+    if (phase == Phase::Running && !run_command_transmitted &&
+        tx_inflight_frame.can_id == 0x54 && tx_inflight_frame.data[0] == 1 &&
+        tx_inflight_frame.data[1] == (requested == Mode::Heat ? 5 : 2)) {
+      run_command_transmitted = true;
+      run_command_transmitted_at = millis();
+    }
+  }
+  if (tx_count == 0 || now - last_tx < TX_GAP_MS) return;
+  if (readRegister(0x30) & 0x08) {
+    transmitFailure(now);
+    return;
+  }
+  modifyRegister(0x2C, MCP2515::CANINTF_TX0IF, 0);
+  MCP2515::ERROR result = can.sendMessage(MCP2515::TXB0, &tx_queue[tx_head]);
   if (result == MCP2515::ERROR_OK) {
+    tx_inflight = true;
+    tx_inflight_at = millis();
+    tx_inflight_frame = tx_queue[tx_head];
     rememberFrame(tx_queue[tx_head], true);
     if (tx_queue[tx_head].can_id == 0x54) {
       last_sent_command = tx_queue[tx_head];
       last_command_sent_at = now;
       last_command_sent = true;
     }
-    if (phase == Phase::Stopping && tx_queue[tx_head].can_id == 0x54 &&
-        tx_queue[tx_head].data[0] == 0 && tx_queue[tx_head].data[1] == 0) {
-      off_attempted = true;
-      last_off_attempt = now;
-    }
     tx_head = (tx_head + 1) % TX_CAPACITY;
     --tx_count;
-    tx_busy = false;
     last_tx = now;
   } else {
-    if (!tx_busy) {
-      tx_busy = true;
-      tx_busy_since = now;
-    }
-    if (result != MCP2515::ERROR_ALLTXBUSY || now - tx_busy_since >= 500) {
-      if (phase == Phase::Stopping) {
-        addError("CAN transmit failed during OFF; heater shutdown is not confirmed");
-        clearQueue();
-        last_command = now;
-      } else {
-        failAndStop("CAN transmit failed; attempting OFF, shutdown is not confirmed");
-      }
-    }
+    transmitFailure(now);
   }
 }
 
@@ -396,6 +462,35 @@ void receiveFrames() {
   }
 }
 
+bool enterRunning(uint32_t now, Mode mode, bool reset_timer) {
+  clearQueue();
+  if (!abortPendingTransmit()) {
+    can_ready = false;
+    restart_heat = false;
+    pending = Mode::Off;
+    addError("MCP2515 transmit abort failed; heater state is unknown");
+    return false;
+  }
+  if (!heaterFresh(millis()) || fault != 0 || state == 0x0B ||
+      (mode == Mode::Heat && !intakeFresh(millis()))) {
+    failAndStop("Heater status or temperature became stale before restart");
+    return false;
+  }
+  requested = mode;
+  pending = Mode::Off;
+  restart_heat = false;
+  phase = Phase::Running;
+  run_started = now;
+  if (reset_timer) timer_started = now;
+  run_confirmed = false;
+  run_command_transmitted = false;
+  last_burst = now - 9000;
+  last_burst_frame = now - 150;
+  burst_index = 0;
+  last_command = now - COMMAND_MS;
+  return true;
+}
+
 void serviceControl(uint32_t now) {
   if (!can_ready) return;
   if (diag != Diag::Idle && now - diag_started >= DIAG_TIMEOUT_MS) {
@@ -408,24 +503,19 @@ void serviceControl(uint32_t now) {
   if (phase == Phase::Waking) {
     if (now - phase_started >= WAKE_TIMEOUT_MS) {
       failAndStop("Heater did not become ready with required temperature");
-    } else if (plainIdle(now) && (pending != Mode::Heat || intakeFresh(now))) {
-      requested = pending;
-      pending = Mode::Off;
-      phase = Phase::Running;
-      run_started = now;
-      timer_started = now;
-      run_confirmed = false;
-      last_burst = now - 9000;
-      last_burst_frame = now - 150;
-      burst_index = 0;
-      last_command = now - COMMAND_MS;
+    } else if (plainIdle(now) && (pending != Mode::Heat ||
+               (intakeFresh(now) && off_transmitted &&
+                now - off_transmitted_at >= SETPOINT_OFF_GAP_MS))) {
+      if (!enterRunning(now, pending, true)) return;
     } else if (!alive_seen && now - last_wake >= 150 && tx_count < 4) {
       if (!enqueueWake()) failAndStop("CAN queue full during heater wake-up");
       last_wake = now;
     }
   } else if (phase == Phase::Running) {
-    if ((requested == Mode::Heat && state == 0x09) ||
-        (requested == Mode::Fan && state == 0x21)) run_confirmed = true;
+    if (run_command_transmitted &&
+        static_cast<int32_t>(last_status - run_command_transmitted_at) > 0 &&
+        ((requested == Mode::Heat && state == 0x09) ||
+         (requested == Mode::Fan && state == 0x21))) run_confirmed = true;
     if (!heaterFresh(now)) {
       failAndStop("Heater communication lost; attempting OFF");
     } else if (fault != 0 || state == 0x0B) {
@@ -441,14 +531,35 @@ void serviceControl(uint32_t now) {
       beginStop("Heating timer expired");
     }
   } else if (phase == Phase::Stopping) {
-    if (off_attempted && plainIdle(now) &&
-        static_cast<int32_t>(last_status - last_off_attempt) > 0) {
+    if (restart_heat && (!heaterFresh(now) || fault != 0 ||
+        (state != 0x01 && state != 0x02 && state != 0x03 &&
+         state != 0x08 && state != 0x09) || !intakeFresh(now))) {
+      restart_heat = false;
+      pending = Mode::Off;
+      addError("Setpoint restart cancelled: heater status or temperature is unsafe");
+    } else if (restart_heat && timer_minutes != 0 &&
+               now - timer_started >= static_cast<uint32_t>(timer_minutes) * 60000UL) {
+      restart_heat = false;
+      pending = Mode::Off;
+      addError("Setpoint restart cancelled: heating timer expired");
+    } else if (restart_heat && off_transmitted &&
+               now - off_transmitted_at >= SETPOINT_OFF_GAP_MS) {
+      if (can.getErrorFlags() & MCP2515::EFLG_TXBO) {
+        restart_heat = false;
+        pending = Mode::Off;
+        addError("CAN bus-off; setpoint restart cancelled");
+      } else if (!enterRunning(now, Mode::Heat, false)) return;
+    }
+    if (phase == Phase::Stopping && !restart_heat && off_transmitted && plainIdle(now) &&
+        static_cast<int32_t>(last_status - off_transmitted_at) > 0) {
       phase = Phase::Idle;
       clearQueue();
       return;
     }
-    if (now - phase_started >= STOP_TIMEOUT_MS) {
+    if (phase == Phase::Stopping && now - phase_started >= STOP_TIMEOUT_MS) {
       addError("OFF timed out; heater shutdown is not confirmed");
+      restart_heat = false;
+      pending = Mode::Off;
       phase = Phase::Idle;
       clearQueue();
       return;
@@ -648,7 +759,8 @@ void sendStatus() {
       snprintf(sent_heat_room, sizeof(sent_heat_room), "%.1f", room_raw / 10.0 - 50.0);
     }
   }
-  const char* demand = phase == Phase::Waking ? (pending == Mode::Heat ? "Heat pending" : "Fan pending") :
+  const char* demand = restart_heat ? "Heat pending" :
+      phase == Phase::Waking ? (pending == Mode::Heat ? "Heat pending" : "Fan pending") :
       requested == Mode::Heat ? "Heat" : requested == Mode::Fan ? "Fan" : "Off";
   char fault_name[112] = {};
   if (!status_seen || !heaterFresh(now)) {
@@ -670,7 +782,7 @@ void sendStatus() {
       strlcat(fault_name, "unk", sizeof(fault_name));
     }
   }
-  const bool running_heat = phase == Phase::Running && requested == Mode::Heat;
+  const bool running_heat = (phase == Phase::Running && requested == Mode::Heat) || restart_heat;
   const uint32_t elapsed = running_heat ? (now - timer_started) / 1000 : 0;
   char body[720];
   snprintf(body, sizeof(body), "{\"mode\":\"%s\",\"requested\":\"%s\",\"setpoint\":%u,"
@@ -771,6 +883,7 @@ void control() {
   if (mode == "off") {
     if (!can_ready) { respond(503, "CAN unavailable; shutdown cannot be confirmed."); return; }
     beginStop("Web OFF request");
+    if (!can_ready) { respond(503, "CAN abort failed; shutdown cannot be confirmed."); return; }
     respond(200, "OFF requested. Verify the heater shuts down.");
     return;
   }
@@ -794,7 +907,8 @@ void control() {
   if (phase == Phase::Running && desired == Mode::Heat && !intakeFresh(millis())) {
     respond(409, "Intake temperature unavailable; heat cannot be updated."); return;
   }
-  if (setpoint_f != temperature) {
+  const bool setpoint_changed = setpoint_f != temperature;
+  if (setpoint_changed) {
     if (settings.putUShort("setpoint", static_cast<uint16_t>(temperature)) != sizeof(uint16_t)) {
       addError("Could not save requested setpoint");
       respond(500, "Could not save setpoint; request not applied."); return;
@@ -802,9 +916,22 @@ void control() {
     setpoint_f = static_cast<uint16_t>(temperature);
   }
   if (phase == Phase::Running) {
-    if (timer_minutes != static_cast<uint16_t>(minutes)) {
+    const bool timer_changed = timer_minutes != static_cast<uint16_t>(minutes);
+    if (timer_changed) {
       timer_minutes = static_cast<uint16_t>(minutes);
       timer_started = millis();
+    }
+    if (desired == Mode::Heat && setpoint_changed) {
+      beginStop("Heat setpoint changed");
+      if (!can_ready) {
+        respond(503, "CAN abort failed; OFF and restart cannot be confirmed."); return;
+      }
+      pending = Mode::Heat;
+      restart_heat = true;
+      respond(200, timer_changed
+          ? "OFF requested; heat restarts after the delay if safe. Timer restarted."
+          : "OFF requested; heat restarts after the delay if safe. Timer unchanged.");
+    } else if (timer_changed) {
       respond(200, "Settings updated; timer restarted.");
     } else {
       respond(200, "Settings updated; timer unchanged.");
@@ -815,6 +942,13 @@ void control() {
   pending = desired;
   requested = Mode::Off;
   clearQueue();
+  if (!abortPendingTransmit()) {
+    can_ready = false;
+    pending = Mode::Off;
+    addError("MCP2515 transmit abort failed before start; heater state is unknown");
+    respond(503, "CAN abort failed; heater start cancelled."); return;
+  }
+  off_transmitted = false;
   intake_valid = false;
   diag = Diag::Idle;
   alive_seen = false;
@@ -826,7 +960,7 @@ void control() {
   last_wake = phase_started;
   last_diag = phase_started - DIAG_INTERVAL_MS;
   if (!enqueueWake()) { failAndStop("CAN queue full during wake-up"); respond(503, "Wake-up failed."); return; }
-  respond(200, "Starting: waiting for idle and, for heat, a valid intake reading.");
+  respond(200, "Starting: waiting for idle and, for heat, a valid intake reading and OFF delay.");
 }
 
 void startCapture() {
@@ -977,6 +1111,17 @@ uint8_t readRegister(uint8_t address) {
   return value;
 }
 
+void modifyRegister(uint8_t address, uint8_t mask, uint8_t value) {
+  SPI.beginTransaction(SPISettings(SPI_HZ, MSBFIRST, SPI_MODE0));
+  digitalWrite(CAN_CS_PIN, LOW);
+  SPI.transfer(0x05);
+  SPI.transfer(address);
+  SPI.transfer(mask);
+  SPI.transfer(value);
+  digitalWrite(CAN_CS_PIN, HIGH);
+  SPI.endTransaction();
+}
+
 }  // namespace
 
 void setup() {
@@ -1056,8 +1201,15 @@ void loop() {
         can.clearRXnOVRFlags();
       }
       capture_error_check_pending = false;
-      if ((flags & MCP2515::EFLG_TXBO) && phase != Phase::Idle && phase != Phase::Stopping)
-        failAndStop("CAN bus-off; OFF delivery cannot be confirmed");
+      if (flags & MCP2515::EFLG_TXBO) {
+        if (phase == Phase::Stopping && restart_heat) {
+          restart_heat = false;
+          pending = Mode::Off;
+          addError("CAN bus-off; setpoint restart cancelled");
+        } else if (phase != Phase::Idle && phase != Phase::Stopping) {
+          failAndStop("CAN bus-off; OFF delivery cannot be confirmed");
+        }
+      }
     }
     serviceControl(now);
     serviceTransmit(millis());

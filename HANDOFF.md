@@ -16,6 +16,78 @@ push the update to `main`.
   reading and the room value in the CAN heat command before operating the
   heater. The sensor type and wiring have not yet been selected.
 
+## OEM versus web CAN comparison (2026-12-15)
+
+The OEM CSVs are recordings of the OEM controller. The web-controller
+comparison below is based on the sketch and the bench-test notes; there is no
+saved, equivalent raw web-controller trace for the setpoint-change test.
+Therefore byte-for-byte equivalence on the bus has not been established.
+
+- Setpoint changes: in `04`, the OEM sent OFF at 235.743 s and a 75 F HEAT
+  command at 247.543 s. In `07`, it sent OFF at 913.026 s and a 70 F HEAT
+  command at 920.757 s, while the heater was reporting cooldown (`03 08`).
+  In `10`, an approximately 66 F heat command was followed by OFF at
+  92.9823 s and the 71 F HEAT command at 99.9822 s, a 7.0 s interval.
+  In `09`, an operator-reported accidental stop and restart produced OFF at
+  415.202 s and HEAT at 425.266 s, also during reported cooldown. The first
+  three setpoint-change observations all include OFF; they do not establish
+  whether the user interface or operator caused OFF, or that OFF always
+  occurs. They do not show the OEM waiting for a full cooldown before issuing
+  the new command. A HEAT status during cooldown does not prove that the
+  burner has restarted. The web sketch now requests OFF before a changed
+  HEAT setpoint and waits at least 7 seconds after the MCP2515 confirms OFF
+  transmission. This new behavior has not been hardware-tested.
+- Room sensor: the OEM sends its controller room reading in `0x54` and
+  `0x65`. The web sketch derives a room value from heater UDS intake minus
+  3 C, and sends unavailable in `0x54` during OFF and FAN. The external
+  room sensor required above is not yet selected or implemented.
+- `0x65`: OEM captures often contain four identical frames about 150 ms apart
+  with the sequence byte constant within each burst and cycling between
+  bursts. Consecutive observed bursts are often about 39 s apart, but longer
+  intervals occur and the trigger is not established. The web sketch sends
+  three frames with sequence bytes 1, 2 and 3 within each 10 s burst, only
+  while running. The meaning and heater impact of the difference are not
+  confirmed.
+- `0x54` control flags: OEM heat/fan commands use `09` in some runs and `01`
+  in others; OFF uses `08` or `00`. The web sketch uses `01` for heat/fan
+  and `00` for OFF. The extra bit's meaning is not established.
+- Setpoint encoding: the observed OEM encodings for displayed 65, 70 and
+  85 F are respectively 18.4, 21.2 and 29.5 C; the web calculation sends
+  18.3, 21.1 and 29.4 C. Both encode 71 F as 21.7 C and 75 F as 23.9 C.
+  The OEM's rounding or display rules are not known well enough to infer a
+  mapping for all temperatures.
+- Heartbeat `0x60D`: the web sends a static identity from independent
+  research; the OEM trace uses a different identity and startup toggles.
+  Identity-dependent behavior has not been established. The OEM continues
+  heartbeat and OFF/config messages in the captured idle periods; the web
+  sketch stops them after it confirms idle.
+- Initialization: the captured `0x63` sensor-selection byte is `00`, while
+  the web sends `01`. The OEM `0x62` fields also vary between startup
+  captures and differ from the web's static bytes; the OEM init ordering
+  differs from the sketch. Their effects are not established. Other observed
+  static configuration frames `0x55` through `0x57` match the sketch.
+- Diagnostics and safety: the web sends UDS `FD01` requests for its intake
+  substitute; no matching requests were observed in the OEM CSVs. The web
+  attempts OFF on stale data, loss of communications, and faults. Its OFF
+  path now clears the software queue and requests cancellation of pending
+  MCP2515 transmissions; abort and OFF behavior still need hardware
+  validation. Web bench tests recorded RX overflow, which remains unresolved.
+
+Do not copy unknown flags, sensor settings, identity or timing as a presumed
+fix. Select and implement the external room sensor, resolve and validate OFF
+handling and receive overflow, and obtain comparable OEM and web captures
+before claiming OEM-equivalent behavior or performing another web heater test.
+
+The user requires OFF before each changed heat setpoint, followed by at least
+the shortest observed OFF-to-new-HEAT interval (7.0 s). The sketch now cancels
+pending hardware and software transmissions, waits 7.001 s from the first
+MCP2515-confirmed OFF transmission, and cancels restart on subsequent OFF or
+safety failure. A mocked host-side simulation covers ordering, timing and
+failure cases, but cannot verify MCP2515 electrical behavior or heater
+response. An ACK does not prove that the heater applied OFF. Validate on
+hardware only after the external sensor is integrated. Other command
+transitions are not established to have the same interval.
+
 ## OEM heater test (2026-12-15)
 
 - Follow-up comparison: OEM `0x54` heat messages in the 71 F capture carry
@@ -185,10 +257,10 @@ repository so it is available on another computer.
 2. The experimental web controller is
    [heater_web/heater_web.ino](./heater_web/heater_web.ino) for the heater's
    500 kbit/s bus. It compiled, but has not been flashed or tested on this
-   heater. **Do not connect it to an operating heater yet:** OFF clears the
-   software queue but does not abort commands already queued in the MCP2515.
-   First resolve and validate shutdown and failure handling on a simulator;
-   then plan an attended bench test with safe exhaust ventilation, an
+   heater. **Do not connect it to an operating heater yet:** the revised
+   transmit-abort and shutdown handling is not hardware-validated, and an
+   external room sensor must first be selected and integrated. Then plan an
+   attended bench test with safe exhaust ventilation, an
    independent emergency stop, and the OEM controller disconnected. Do not
    run unattended. The web sketch does not use `secrets.h`.
 3. After the web-control work, use the separate
