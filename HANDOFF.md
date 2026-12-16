@@ -108,6 +108,11 @@ push the update to `main`.
   controller showed 8 minutes left. At 17:23:00 it showed 7 minutes left,
   with no reported on/off cycling like the previous run. At 17:25:34 the
   operator pressed OFF, and at 17:25:52 reported cooldown.
+- After cooldown, at 17:35:28 the operator reported setting 71 F for
+  41 minutes. Listen-only capture `10-heat-71F-2026-12-15.csv` showed a
+  71 F heat command. The operator reported the fan and pump starting at
+  17:36:10, then the fan stopping at 17:37:42. The controller
+  temperature-sensor error remains unresolved.
 
 ## Next session: web control, then Firefly RV-C capture
 
