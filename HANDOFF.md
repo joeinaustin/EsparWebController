@@ -129,6 +129,27 @@ push the update to `main`.
   at 17:48:06 the fan was slow and the pump on again.
   At 17:49:44 it slowly sped up; air was warm at 17:50:07, fan high at
   17:50:16, then slowing to very low with no pump at 17:50:36.
+  At 17:51:28 the operator issued OFF. Capture confirmed the OFF command and
+  `0x2C4` state `03 08` (idle with cooldown); recording was stopped at the
+  operator's request before cooldown completed.
+- Capture review for `09` (85 F): the 85 F heat command appears at 186.2 s,
+  OFF at 415.2 s, and 85 F again at 425.3 s (10.1 s later). After restart,
+  status `09 20 00` was observed from 549.4 s until OFF at 1102.6 s, about
+  9.2 minutes. This matches the operator's report of sustained hot air and no
+  reported cycling, but does not independently prove flame throughout.
+  Later in this same capture there are brief heat-command sequences with
+  setpoint word `BE 00` (approximately 66.2 F) at 1284.8 s and 1393.3 s,
+  followed by OFF. Their source and context were not established; review
+  these before treating the period as uninterrupted cooldown.
+- Capture review for `10` (71 F): the 71 F heat command appears at 100.0 s
+  and OFF at 1048.0 s. The command stayed at 71 F between them while status
+  byte 2 repeatedly alternated `00`/`20`; the reported room value during that
+  heat command ranged approximately 66.0-68.2 F. None of the observed `0x2C4`
+  frames in `09` or `10` had a nonzero fault byte or reported fault state.
+  This does not exclude stored faults, missed frames, or a sensor problem.
+  The repeated fan and pump changes at 71 F contrast with the reported
+  sustained run at 85 F, but do not by themselves distinguish normal
+  modulation from failed ignition or another issue.
   The controller temperature-sensor error remains unresolved.
 
 ## Next session: web control, then Firefly RV-C capture
