@@ -83,6 +83,9 @@ uint32_t last_off_attempt = 0;
 uint32_t last_tx = 0;
 uint32_t tx_busy_since = 0;
 bool tx_busy = false;
+bool last_command_sent = false;
+can_frame last_sent_command = {};
+uint32_t last_command_sent_at = 0;
 uint32_t last_error_poll = 0;
 uint8_t last_error_flags = 0;
 uint8_t state = 0;
@@ -284,6 +287,11 @@ void serviceTransmit(uint32_t now) {
   MCP2515::ERROR result = can.sendMessage(&tx_queue[tx_head]);
   if (result == MCP2515::ERROR_OK) {
     rememberFrame(tx_queue[tx_head], true);
+    if (tx_queue[tx_head].can_id == 0x54) {
+      last_sent_command = tx_queue[tx_head];
+      last_command_sent_at = now;
+      last_command_sent = true;
+    }
     if (phase == Phase::Stopping && tx_queue[tx_head].can_id == 0x54 &&
         tx_queue[tx_head].data[0] == 0 && tx_queue[tx_head].data[1] == 0) {
       off_attempted = true;
@@ -535,6 +543,7 @@ button,select,input{font:inherit;padding:10px;border-radius:6px;min-height:44px}
 <div class="row"><span>Heat timer</span><span id="elapsed">--</span></div>
 <div class="row"><span>Intake sensor (UDS)</span><span id="intake">--</span></div>
 <div class="row"><span>Heater status temperature</span><span id="statusTemp">--</span></div>
+<div class="row"><span>Last CAN heat setpoint / room value</span><span id="sentHeat">Unavailable</span></div>
 <div class="row"><span>Fault byte</span><span id="fault">--</span></div>
 <div class="row"><span>Fault description</span><span id="faultName">--</span></div></div>
 <div class="card"><div class="field"><label id="tempLabel" for="temp">Set temperature (F)</label><div class="temp-control"><input id="temp" type="number" min="45" max="99" step="any" value="70"><div class="timer-arrows"><button type="button" id="tempUp" aria-label="Increase temperature">&#9650;</button><button type="button" id="tempDown" aria-label="Decrease temperature">&#9660;</button></div></div></div>
@@ -542,6 +551,7 @@ button,select,input{font:inherit;padding:10px;border-radius:6px;min-height:44px}
 <div class="field"><label for="timerDisplay">Heating time limit</label><div class="timer-control"><input id="timerDisplay" type="text" value="&#8734; (no limit)" readonly><div class="timer-arrows"><button type="button" id="timerUp" aria-label="Increase time limit by 10 minutes">&#9650;</button><button type="button" id="timerDown" aria-label="Decrease time limit by 10 minutes">&#9660;</button></div></div></div>
 <div class="buttons"><button id="heat">Heat / update settings</button><button id="fan">Fan only</button><button id="off">OFF</button></div>
 <p id="message" role="status"></p><p>OFF is a request, not proof of shutdown. Browser disconnect does not stop the heater.</p></div>
+<p>CAN heat values are from the last command accepted by the MCP2515, not proof of delivery. The room value is based on the heater intake sensor.</p>
 <p><a href="/settings">Settings</a> | <a href="/capture">CAN capture</a> | <a href="/frames">Last 100 CAN messages</a> | <a href="/errors">Last 12 errors</a></p>
 <script>
 let initialized=false,timerMinutes=0,timerDirty=false,unit='F',refreshBusy=false;
@@ -569,10 +579,11 @@ document.querySelector('#last').textContent=displayF(s.setpoint)+' '+unit;
 const elapsed=Math.floor(s.elapsed/60);document.querySelector('#elapsed').textContent=s.runningHeat?(elapsed+' min elapsed'+(s.timer?' / '+s.timer+' min limit':' / no limit')):'Not running';
 document.querySelector('#intake').textContent=s.intake===null?'Unavailable / stale':sensorTemp(s.intake);
 document.querySelector('#statusTemp').textContent=s.statusTemp===null?'Unavailable':sensorTemp(s.statusTemp)+' ('+(s.heating?'controller value / echo':'heater status')+')';
+document.querySelector('#sentHeat').textContent=s.sentHeatSetpoint===null||s.sentHeatRoom===null?'Unavailable':sensorTemp(s.sentHeatSetpoint)+' / '+sensorTemp(s.sentHeatRoom);
 document.querySelector('#fault').textContent=s.heaterFresh?s.fault:'Unavailable';
 document.querySelector('#faultName').textContent=s.faultName;
 if(!timerDirty){timerMinutes=s.timer;showTimer()}
-}catch(e){const browser=document.querySelector('#browserLink');browser.textContent='Connection lost';browser.className='link-bad';const heater=document.querySelector('#heaterLink');heater.textContent='Unknown';heater.className='link-bad';document.querySelector('#heaterAge').textContent='Unknown';const shutdown=document.querySelector('#shutdown');shutdown.textContent='Heater status unknown';shutdown.className='link-bad';document.querySelector('#mode').textContent='Unknown';document.querySelector('#mode').className='Offline';document.querySelector('#requested').textContent='Unknown';document.querySelector('#elapsed').textContent='Unknown';document.querySelector('#intake').textContent='Unavailable';document.querySelector('#statusTemp').textContent='Unavailable';document.querySelector('#fault').textContent='Unavailable';document.querySelector('#faultName').textContent='unk'}finally{clearTimeout(timeout);refreshBusy=false}}
+}catch(e){const browser=document.querySelector('#browserLink');browser.textContent='Connection lost';browser.className='link-bad';const heater=document.querySelector('#heaterLink');heater.textContent='Unknown';heater.className='link-bad';document.querySelector('#heaterAge').textContent='Unknown';const shutdown=document.querySelector('#shutdown');shutdown.textContent='Heater status unknown';shutdown.className='link-bad';document.querySelector('#mode').textContent='Unknown';document.querySelector('#mode').className='Offline';document.querySelector('#requested').textContent='Unknown';document.querySelector('#elapsed').textContent='Unknown';document.querySelector('#intake').textContent='Unavailable';document.querySelector('#statusTemp').textContent='Unavailable';document.querySelector('#sentHeat').textContent='Unavailable';document.querySelector('#fault').textContent='Unavailable';document.querySelector('#faultName').textContent='unk'}finally{clearTimeout(timeout);refreshBusy=false}}
 async function action(mode){const input=document.querySelector('#temp');const value=Number(input.value);if(mode!=='off'&&(input.value===''||!Number.isFinite(value)||value<Number(input.min)||value>Number(input.max))){document.querySelector('#message').textContent='Error: temperature must be between '+input.min+' and '+input.max+' '+unit+'.';return}
 const submittedTimer=timerMinutes;const updateTimer=timerDirty&&mode!=='off';const body=new URLSearchParams({mode,temperature:Math.round(toF(value,unit))});if(updateTimer)body.set('timer',submittedTimer);
 try{const r=await fetch('/api/control',{method:'POST',body});const s=await r.json();document.querySelector('#message').textContent=s.message;if(!r.ok)document.querySelector('#message').textContent='Error: '+s.message;else if(updateTimer&&timerMinutes===submittedTimer)timerDirty=false;refresh()}
@@ -615,6 +626,8 @@ void sendStatus() {
   const uint32_t now = millis();
   char intake[24] = "null";
   char status_temperature[24] = "null";
+  char sent_heat_setpoint[24] = "null";
+  char sent_heat_room[24] = "null";
   char status_age[16] = "null";
   char alive_age[16] = "null";
   if (status_seen) snprintf(status_age, sizeof(status_age), "%lu", static_cast<unsigned long>((now - last_status) / 1000));
@@ -624,6 +637,17 @@ void sendStatus() {
   if (heater_fresh && intakeFresh(now)) snprintf(intake, sizeof(intake), "%.2f", intake_hundredths / 100.0 - 50.0);
   if (status_seen && heaterFresh(now) && status_temp != 0xFFFE && status_temp != 0xFFFF)
     snprintf(status_temperature, sizeof(status_temperature), "%.1f", status_temp / 10.0 - 50.0);
+  if (last_command_sent && fresh(now, last_command_sent_at, HEATER_STALE_MS) &&
+      last_sent_command.can_dlc == 8 && last_sent_command.data[1] == 5) {
+    const uint16_t setpoint_raw = last_sent_command.data[2] |
+        (static_cast<uint16_t>(last_sent_command.data[3]) << 8);
+    const uint16_t room_raw = last_sent_command.data[4] |
+        (static_cast<uint16_t>(last_sent_command.data[5]) << 8);
+    if (setpoint_raw < 0xFFFE && room_raw < 0xFFFE) {
+      snprintf(sent_heat_setpoint, sizeof(sent_heat_setpoint), "%.1f", setpoint_raw / 10.0);
+      snprintf(sent_heat_room, sizeof(sent_heat_room), "%.1f", room_raw / 10.0 - 50.0);
+    }
+  }
   const char* demand = phase == Phase::Waking ? (pending == Mode::Heat ? "Heat pending" : "Fan pending") :
       requested == Mode::Heat ? "Heat" : requested == Mode::Fan ? "Fan" : "Off";
   char fault_name[112] = {};
@@ -648,12 +672,14 @@ void sendStatus() {
   }
   const bool running_heat = phase == Phase::Running && requested == Mode::Heat;
   const uint32_t elapsed = running_heat ? (now - timer_started) / 1000 : 0;
-  char body[640];
+  char body[720];
   snprintf(body, sizeof(body), "{\"mode\":\"%s\",\"requested\":\"%s\",\"setpoint\":%u,"
-           "\"intake\":%s,\"statusTemp\":%s,\"heating\":%s,\"fault\":\"0x%02X\",\"faultName\":\"%s\","
+           "\"intake\":%s,\"statusTemp\":%s,\"sentHeatSetpoint\":%s,\"sentHeatRoom\":%s,"
+           "\"heating\":%s,\"fault\":\"0x%02X\",\"faultName\":\"%s\","
            "\"runningHeat\":%s,\"elapsed\":%lu,\"timer\":%u,\"unit\":\"%s\","
            "\"heaterFresh\":%s,\"heaterLink\":\"%s\",\"statusAge\":%s,\"aliveAge\":%s,\"shutdown\":\"%s\"}",
-           modeName(), demand, setpoint_f, intake, status_temperature, state == 0x09 ? "true" : "false", fault,
+           modeName(), demand, setpoint_f, intake, status_temperature, sent_heat_setpoint, sent_heat_room,
+           state == 0x09 ? "true" : "false", fault,
            fault_name, running_heat ? "true" : "false", static_cast<unsigned long>(elapsed), timer_minutes,
            web_settings.celsius ? "C" : "F", heater_fresh ? "true" : "false", heater_link,
            status_age, alive_age, shutdownStatus(now));

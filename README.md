@@ -65,6 +65,9 @@ The sketch uses experimental UDS `FD01` intake readings as the source for the
 temperature sent during HEAT, applying the independently observed 3 °C intake
 correction. It waits for a valid reading before starting heat and attempts
 OFF if readings become stale, communications are lost, or a fault occurs.
+The control page shows the setpoint and room value in the most recent heat
+command accepted by the MCP2515, for up to five seconds. This is not proof of
+delivery; the room value is intake-derived, not the OEM controller's sensor.
 OFF delivery and shutdown cannot be guaranteed after a bus or power failure.
 The OFF path clears the software queue but does not abort frames already
 queued in the MCP2515; a previously queued command may still transmit after

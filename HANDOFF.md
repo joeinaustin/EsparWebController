@@ -8,8 +8,26 @@ push the update to `main`.
 - Repository: `joeinaustin/EsparWebController`
 - Branch: `main`
 
+## Before the next web-controller test
+
+- Set up and integrate an external room-temperature sensor before testing the
+  web controller again. The current sketch still uses the heater intake
+  sensor; external sensor support has not been implemented. Verify the sensor
+  reading and the room value in the CAN heat command before operating the
+  heater. The sensor type and wiring have not yet been selected.
+
 ## OEM heater test (2026-12-15)
 
+- Follow-up comparison: OEM `0x54` heat messages in the 71 F capture carry
+  the OEM controller's measured room value, while `heater_web` derives its
+  room word from UDS intake temperature minus 3 C. Those sensors are not
+  equivalent. OEM `0x65` captures show repeated frames with the same sequence
+  byte within a burst, unlike the web sketch's 1/2/3 sequence. The recorded
+  capture contains gaps; neither difference establishes the cause of cycling.
+  Do not blindly copy OEM timing or status bits without validation. The web
+  UI now displays the most recent heat command values accepted by the
+  MCP2515; acceptance does not prove delivery. This is an instrumentation-only
+  change, not a protocol or RX overflow fix, and has not been hardware-tested.
 - Earlier wake, fan-only, fan-off and heat-start captures are in
   [captures/oem](./captures/oem). The earlier heat-hold capture stopped at
   421.9 seconds during a PC freeze, before its planned 12 minutes.
@@ -194,6 +212,14 @@ repository so it is available on another computer.
    A selected heat mode does not necessarily mean an active heat demand.
    The proposed bridge must use CAN rather than the heater's yellow wire;
    no bridge or heater control from the RV-C sketch has been implemented.
+6. During the Firefly test, look for its room-temperature sensor and any
+   messages carrying its reading. Record the Firefly display and an
+   independent room-temperature reading while capturing, and compare captures
+   as room temperature changes with mode and setpoint held constant. It is not
+   yet known whether the sensor reading is broadcast or how it is encoded.
+   If a reliable reading is found, plan to use it for the room temperature
+   sent to the heater by the future bridge, with appropriate validation and
+   handling for stale or missing readings.
 
 ## Heater model
 

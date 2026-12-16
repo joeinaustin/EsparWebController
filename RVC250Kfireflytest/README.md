@@ -41,7 +41,15 @@ send `?` for the commands.
    it back to 68 F, and heat off. Save each full dump separately and note the
    exact action and temperatures. Repeat each action if possible. Avoid
    making unrelated changes during capture.
-5. Provide the saved full dumps for comparison. These may contain unrelated RV
+5. Look for the Firefly room-temperature sensor and record the displayed room
+   temperature alongside an independent thermometer. Capture as room
+   temperature changes while keeping the mode and setpoint constant. Save
+   each full dump and its corresponding readings. Check the raw traffic for a
+   sensor value; whether Firefly broadcasts it and how it is encoded are not
+   yet known. If identified and reliable, the future bridge should use this
+   reading for the heater's room-temperature value, with validation and
+   stale/missing-reading handling.
+6. Provide the saved full dumps for comparison. These may contain unrelated RV
    bus traffic; review before sharing. A changed frame is a candidate, not
    proof of a heater command or its meaning.
 
