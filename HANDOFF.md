@@ -127,6 +127,8 @@ push the update to `main`.
   slowly sped up at 17:46:50; at 17:47:16 the air was warm and the fan high.
   At 17:47:43 the fan slowed to very slow, followed by pump off at 17:47:50;
   at 17:48:06 the fan was slow and the pump on again.
+  At 17:49:44 it slowly sped up; air was warm at 17:50:07, fan high at
+  17:50:16, then slowing to very low with no pump at 17:50:36.
   The controller temperature-sensor error remains unresolved.
 
 ## Next session: web control, then Firefly RV-C capture
