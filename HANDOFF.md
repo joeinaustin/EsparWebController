@@ -120,6 +120,13 @@ push the update to `main`.
   reported room value was about 66.4 F against the 71 F setpoint.
   At 17:42:56 the fan and pump restarted; the pump sped up at 17:43:12 and
   slowed at 17:43:23. At 17:44:15 both were running slowly.
+  At 17:44:33 both were reported stopped; at 17:45:25 the operator clarified
+  that previous reports of the fan stopping usually meant it was very slow,
+  not necessarily fully stopped. Treat earlier fan-stop reports accordingly.
+  At 17:45:52 both were running slowly again and an "erp" was heard. They
+  slowly sped up at 17:46:50; at 17:47:16 the air was warm and the fan high.
+  At 17:47:43 the fan slowed to very slow, followed by pump off at 17:47:50;
+  at 17:48:06 the fan was slow and the pump on again.
   The controller temperature-sensor error remains unresolved.
 
 ## Next session: web control, then Firefly RV-C capture
