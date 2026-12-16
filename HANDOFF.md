@@ -103,7 +103,10 @@ push the update to `main`.
   reported accidentally pressing stop, then immediately restarting heat at
   85 F for 20 minutes. At 17:16:02 the fan had spun down to a stop; at
   17:16:14 the red heat-mode LED was still on. At 17:16:23 the operator heard
-  an "erp", then the fan and pump started.
+  an "erp", then the fan and pump started. At 17:20:18 the fan was running
+  high. At 17:20:56 the operator reported hot air blowing; at 17:21:28 the
+  controller showed 8 minutes left. At 17:23:00 it showed 7 minutes left,
+  with no reported on/off cycling like the previous run.
 
 ## Next session: web control, then Firefly RV-C capture
 
