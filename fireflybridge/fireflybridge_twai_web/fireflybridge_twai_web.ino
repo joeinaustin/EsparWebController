@@ -768,7 +768,7 @@ async function refresh(){
     let testBtns = '';
     testBtns += `<button class="btn-pri" onclick="act('hb500')">Ping 1x 0x60D Heartbeat (500k CAN)</button>`;
     testBtns += `<button class="btn-sec" onclick="act('wake500')">Send 1x Safe OFF Probe (500k CAN)</button>`;
-    testBtns += `<button class="btn-warn" onclick="act('test_off')">Test OFF (500k CAN)</button>`;
+    testBtns += `<button class="btn-warn" onclick="act('test_off')">Test OFF — Cancels All Tests</button>`;
     testBtns += `<button class="btn-red" onclick="act('test_heat')">Test Live HEAT (${s.ffSpF} F) (500k CAN)</button>`;
     testBtns += `<button class="btn-sec" onclick="act('listen250k')">Listen 250k (TWAI CAN - RX Only)</button>`;
     el('testControls').innerHTML = testBtns;
