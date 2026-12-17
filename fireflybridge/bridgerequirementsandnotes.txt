@@ -1,0 +1,5 @@
+Create a new ino that uses the data you have from the firefly capture and the web controller to create te ino.  This new ino will bridge the heater commands and ambient temperature from the 250k fireflycan bus, and use it to command the airtronic heater on the 500K can bus.  That heater has some restrictions on control that must be observed.  That includes off before setpoint reset.  USe the files and data from the web controller app to understand those rules and how to convert the firefly commands into heater commands.  Also observe these rules.  1.  Do not attempt reset of the set point until it settles for at least 30 seconds on the firefly.
+2. Always issue an off command prior to set point reset.
+4. Turn the heater off whenever the AC cooling is on.  I will give you captures of cooling frames later.
+5. Limit the number of control changes per minute.  The Heater takes time to move to am off state.  Observe and honor timing before attempting multiple changes.
+Review all of the files in the web controller app and make sure you understand the limitations and requirements in those files.

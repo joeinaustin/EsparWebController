@@ -1,0 +1,45 @@
+I found three heater-related frames in the capture. It is RV-C on J1939-style 29-bit IDs at 250k, 61 s long with about 7,900 frames. The heater was switched on at 6.33 s, off at 34.39 s, on at 42.21 s and off at 57.43 s. Each of these matches a change in the frames below.
+
+Purpose	CAN ID (29-bit)	Sender	Rate
+Heater command (on/off, setpoint up)	0x19FEF99F	SA 9F (panel)	only when a button is pressed
+Heater status and setpoint	0x19FFE29A	SA 9A (controller)	two frames every 2 s, plus one pair on any change
+Ambient temperature	0x19FF9C9A	SA 9A	two frames every 2 s (one per sensor instance)
+
+Command frame, 0x19FEF99F, 8 bytes:
+
+Heat on: 81 FF FF FF FF FF FF 81
+Heat off: 81 FF FF FF FF FF FF 01
+Setpoint up: 81 FF FF FF FF FA FF FF. Each frame raised the setpoint by 0.5 °C, except the first press, which raised it 1 °C. No setpoint-down frames appear in the capture.
+Fan setting: 81 CF 00 FF FF FF FF FF appeared once, at 32.5 s. It looks like a fan-mode command (auto, speed 0). It isn't needed for heat control.
+
+Status frame, 0x19FFE29A: it is sent as a pair, told apart by byte 0.
+
+Frame with d[0]=0x91: d[1] is 0x00 when off and 0x02 when heating.
+Frame with d[0]=0x81: d[7] is 0x40 when off and 0x01 when on.
+Setpoint: d[3..4] as a little-endian 16-bit value, repeated in d[5..6].
+
+Temperatures use the RV-C encoding, °C = raw × 0.03125 − 273.15. Example: C4 24 is 0x24C4, which is 20.98 °C (about 70 °F).
+
+Setpoints seen in the capture:
+
+The setpoint started at 0x2484 (19.0 °C, 66 °F).
+It was raised to 0x24C4 (21.0 °C, 69.8 °F), which is the "heat 70" step.
+It continued up to 0x2514 (23.5 °C, 74.3 °F) before the first off.
+After the second on it went through 0x2524 (24.0 °C, 75.2 °F), which matches "heat 75".
+It ended at 0x2574 (26.5 °C, 79.7 °F).
+
+Ambient frame, 0x19FF9C9A: use only frames with d[0]=0x01. The temperature is in d[1..2] with the same decode. It read 0x22BB (4.7 °C, 40.4 °F) at the start and rose to 0x22C5 (5.0 °C, 41.0 °F) by the end, which fits a cold space warming slowly. Frames with d[0]=0x02 read about −79 °C, so that instance looks like an unconnected sensor.
+
+Filters for the MCP2515: use exact matches with mask 0x1FFFFFFF on 0x19FFE29A, 0x19FF9C9A and, if you need to see the panel, 0x19FEF99F. To match any sender, use mask 0x03FFFF00 against the DGN bytes (FFE2, FF9C, FEF9). Arduino CAN libraries typically flag extended IDs with bit 31.
+
+Caveats:
+
+Sending: I only observed these frames, so sending your own 0x19FEF99F commands is unverified. Test with the panel disconnected or on a bench.
+Unexplained output: an output with instance 0B (frames 0x19FEDB9A and 0x19FEDA9A) switched on with the first heat-on at 6.33 s. It stayed on past the first off and only switched off at 42.21 s, so don't use it as a heater indicator.
+Ambient sensor: confirm the ambient reading against a thermometer. A second temperature frame (0x19FFB79A) also exists, with a sensor at about −10 °C that may be outdoor temperature.
+
+The header file has the IDs, masks, the three command payloads and the decoders.
+
+Files are in /home/claude/out:
+
+heater_frames.h
