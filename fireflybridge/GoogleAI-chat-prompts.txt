@@ -1,0 +1,1150 @@
+Skip to main content
+Copy of Bridging Firefly and Airtronic CAN
+293,906 tokens
+
+Also do not scroll the same message over and over.  SHow the erro onece and increment a counter
+11:27 AM
+Here is the updated fireflybridge_twai_web.ino with error deduplication and counters:
+No more Serial scroll spam: Identical consecutive addError() messages are printed once to Serial Monitor. Subsequent repeats increment g_lastErrRepeatCount and g_totalErrorCount silently (and if a new error arrives after repeats, it prints (previous error repeated N times) first).
+Visible in Web UI & [STATUS]: Shows Total Errors and (xN) repeat count both in the 5 s Serial [STATUS] line and in the Web UI's Errors telemetry box.
+Updated fireflybridge_twai_web.ino
+C++
+#include <Arduino.h>
+#include <SPI.h>
+#include <WiFi.h>
+#include <WebServer.h>
+#include <math.h>
+#include <string.h>
+#include <stdio.h>
+#include <mcp2515.h>
+#include "driver/twai.h"
+#include "hardware_config.h"
+
+#ifndef HEATER_CAN_CRYSTAL
+#define HEATER_CAN_CRYSTAL CAN_CRYSTAL
+#endif
+#ifndef HEATER_CAN_INT_PIN
+#define HEATER_CAN_INT_PIN CAN_INT_PIN
+#endif
+
+// ============================================================================
+// Wi-Fi Access Point (matches heater_web.ino startup)
+// ============================================================================
+#define BRIDGE_AP_SSID "EsparFireflyBridge"
+#define BRIDGE_AP_PASS "espar1234"
+
+// Required by heater_control_core.h before #include
+constexpr uint32_t SPI_HZ = 1000000UL;
+
+MCP2515& heaterCan();
+bool controlRoomFresh(uint32_t now);
+uint16_t controlRoomRaw();
+bool useIntakeDiagnostic();
+bool persistHeaterSetpoint(uint16_t temperature);
+void addError(const char* message);
+void rememberFrame(const can_frame& frame, bool tx);
+uint8_t readRegister(uint8_t address);
+void modifyRegister(uint8_t address, uint8_t mask, uint8_t value);
+
+#include "heater_control_core.h"
+
+namespace {
+
+// ============================================================================
+// Hardware & Bus Configuration (ESP32-C3 SuperMini + MCP2515 + SN65HVD230)
+// ============================================================================
+#ifndef FIREFLY_TWAI_TX_PIN
+#define FIREFLY_TWAI_TX_PIN 7
+#endif
+#ifndef FIREFLY_TWAI_RX_PIN
+#define FIREFLY_TWAI_RX_PIN 3
+#endif
+
+static constexpr uint8_t MAX_RX_PER_LOOP = 24;
+
+static constexpr uint8_t FIREFLY_HEATER_INSTANCE = 0;
+static constexpr uint8_t FIREFLY_COOLING_INSTANCES = 3;
+static constexpr bool BRIDGE_FIREFLY_FAN_TO_HEATER_FAN = false;
+
+// ============================================================================
+// Timing, Debounce, Safety & Rate-Limit Rules
+// ============================================================================
+static constexpr uint32_t ROOM_STALE_MS = 20000UL;           // 4 missed 5 s ambient frames
+static constexpr uint32_t THERMOSTAT_STALE_MS = 30000UL;     // 6 missed 5 s status frames
+static constexpr uint32_t CMD_STATUS_SUPPRESS_MS = 500UL;
+
+static constexpr uint32_t SETPOINT_SETTLE_MS = 30000UL;      // Rule 1
+static constexpr uint32_t EXTERNAL_COOLING_HOLD_MS = 15000UL; // Rule 4
+static constexpr uint32_t MIN_OFF_DWELL_MS = 12000UL;        // Rule 5
+static constexpr uint32_t MIN_CONTROL_INTERVAL_MS = 15000UL; // Rule 5
+static constexpr uint32_t RATE_WINDOW_MS = 60000UL;          // Rule 5
+static constexpr uint8_t MAX_CONTROL_CHANGES_PER_MIN = 2;    // Rule 5
+
+static constexpr uint32_t DGN_THERMOSTAT_AMBIENT_STATUS = 0x1FFE0UL;
+static constexpr uint32_t DGN_THERMOSTAT_COMMAND_1      = 0x1FFE2UL;
+static constexpr uint32_t DGN_THERMOSTAT_STATUS_1       = 0x1FF9CUL;
+static constexpr uint32_t DGN_AC_COMMAND                = 0x1FFF9UL;
+static constexpr uint32_t DGN_AC_STATUS                 = 0x1FFE3UL;
+
+static constexpr uint8_t RVC_MODE_OFF      = 0;
+static constexpr uint8_t RVC_MODE_COOL     = 1;
+static constexpr uint8_t RVC_MODE_HEAT     = 2;
+static constexpr uint8_t RVC_MODE_AUTO     = 3;
+static constexpr uint8_t RVC_MODE_FAN_ONLY = 4;
+static constexpr uint8_t RVC_MODE_AUX_HEAT = 5;
+
+// ============================================================================
+// Commissioning State Machine (Strict Zero-TX until HTTP approval)
+// ============================================================================
+enum class BridgePhase : uint8_t {
+  PASSIVE_LISTEN = 0, // Step 1a: Pure passive listen on both buses (zero TX until HTTP click)
+  WAKE_VERIFY    = 1, // Step 1b: Manual single-shot 500k probes + confirm both buses RX
+  STEP_DECODE    = 2, // Step 2: Inspect live 250k Firefly decode
+  STEP_SAFE_OFF  = 3, // Step 3: Send & confirm 500k OFF command
+  STEP_RULES     = 4, // Step 4: Observe 30s settle timer & simulated AC cool override
+  STEP_LIVE_TEST = 5, // Step 5: Optional single HEAT / OFF test
+  LIVE           = 6  // Step 6: Full automatic bridge active
+};
+
+struct RecentFrame {
+  uint32_t id = 0;
+  uint8_t dlc = 0;
+  uint8_t data[8] = {0};
+  uint32_t ms = 0;
+};
+
+static constexpr uint8_t RECENT_250K_SLOTS = 6;
+
+// ============================================================================
+// Globals
+// ============================================================================
+MCP2515 g_heaterCan(CAN_CS_PIN, SPI_HZ, &SPI);
+WebServer server(80);
+
+bool g_fireflyTwaiReady = false;
+uint32_t g_lastErrorPollMs = 0;
+uint8_t g_lastErrorFlags = 0;
+
+// Error deduplication counters
+char g_lastErrText[96] = "";
+uint32_t g_lastErrRepeatCount = 0;
+uint32_t g_totalErrorCount = 0;
+
+BridgePhase g_phase = BridgePhase::PASSIVE_LISTEN;
+bool g_txApproved = false; // MUST stay false until approved via HTTP
+bool g_bussesConfirmed = false;
+bool g_simCoolingTest = false;
+char g_lastActionMsg[128] = "TX LOCKED: Listening passively on 250k and 500k. Approve TX via HTTP when ready.";
+
+// Bus counters
+uint32_t g_250kRxCount = 0;
+uint32_t g_250kLastRxMs = 0;
+uint32_t g_250kLastId = 0;
+RecentFrame g_recent250[RECENT_250K_SLOTS];
+uint8_t g_recent250Head = 0;
+
+uint32_t g_500kRxCount = 0;
+uint32_t g_500kTxCount = 0;
+uint32_t g_500kLastRxMs = 0;
+uint32_t g_500kLastId = 0;
+
+// Firefly decoded state
+bool g_fireflyRoomValid = false;
+uint16_t g_fireflyRoomRaw = 0;
+uint32_t g_fireflyRoomRxMs = 0;
+
+bool g_thermostatValid = false;
+uint32_t g_lastThermostatRxMs = 0;
+uint32_t g_lastCommand1RxMs = 0;
+Mode g_fireflyDesiredMode = Mode::Off;
+
+uint16_t g_fireflySetpointF = DEFAULT_SETPOINT_F;
+bool g_hasFireflySetpoint = false;
+uint32_t g_setpointLastChangedMs = 0;
+
+bool g_zoneCoolingActive[FIREFLY_COOLING_INSTANCES] = {false, false, false};
+bool g_externalCoolingActive = false;
+uint32_t g_externalCoolingRxMs = 0;
+
+// Bridge arbitration & rate-limit state
+bool g_pendingSetpointRestart = false;
+uint16_t g_pendingResetTargetF = DEFAULT_SETPOINT_F;
+uint32_t g_lastOffIssuedMs = 0;
+uint32_t g_lastControlActionMs = 0;
+uint32_t g_controlHistoryMs[MAX_CONTROL_CHANGES_PER_MIN] = {0};
+uint8_t g_controlHistoryCount = 0;
+uint8_t g_controlHistoryHead = 0;
+
+uint32_t g_lastStatusLogMs = 0;
+
+// ============================================================================
+// Helpers
+// ============================================================================
+const char* modeText(Mode m) {
+  switch (m) {
+    case Mode::Off:  return "OFF";
+    case Mode::Fan:  return "FAN";
+    case Mode::Heat: return "HEAT";
+  }
+  return "UNKNOWN";
+}
+
+const char* phaseText(Phase p) {
+  switch (p) {
+    case Phase::Idle:     return "Idle";
+    case Phase::Waking:   return "Waking";
+    case Phase::Running:  return "Running";
+    case Phase::Stopping: return "Stopping";
+  }
+  return "Unknown";
+}
+
+void setActionMsg(const char* msg) {
+  snprintf(g_lastActionMsg, sizeof(g_lastActionMsg), "%s", msg);
+  Serial.printf("[UI] %s\n", g_lastActionMsg);
+}
+
+bool heaterCoreBusy() {
+  return (phase == Phase::Waking || phase == Phase::Stopping || restart_heat || tx_inflight);
+}
+
+bool rvcTempValid(uint16_t raw) {
+  return raw >= 7000U && raw <= 11500U;
+}
+
+float rvcRawToCelsius(uint16_t raw) {
+  return (static_cast<float>(raw) * 0.03125f) - 273.0f;
+}
+
+uint16_t celsiusToHeaterRaw(float tempC) {
+  long raw = lroundf((tempC + 50.0f) * 10.0f);
+  if (raw < 100L) raw = 100L;
+  if (raw > 1200L) raw = 1200L;
+  return static_cast<uint16_t>(raw);
+}
+
+uint16_t celsiusToClampedFahrenheit(float tempC) {
+  long f = lroundf((tempC * 9.0f / 5.0f) + 32.0f);
+  if (f < static_cast<long>(MIN_SETPOINT_F)) f = MIN_SETPOINT_F;
+  if (f > static_cast<long>(MAX_SETPOINT_F)) f = MAX_SETPOINT_F;
+  return static_cast<uint16_t>(f);
+}
+
+bool isCoolingActive(uint32_t now) {
+  if (g_simCoolingTest) {
+    return true;
+  }
+  for (uint8_t i = 0; i < FIREFLY_COOLING_INSTANCES; ++i) {
+    if (g_zoneCoolingActive[i]) {
+      return true;
+    }
+  }
+  if (g_externalCoolingActive && (now - g_externalCoolingRxMs) <= EXTERNAL_COOLING_HOLD_MS) {
+    return true;
+  }
+  if (g_externalCoolingActive && (now - g_externalCoolingRxMs) > EXTERNAL_COOLING_HOLD_MS) {
+    g_externalCoolingActive = false;
+  }
+  return false;
+}
+
+void pruneRateHistory(uint32_t now) {
+  while (g_controlHistoryCount > 0) {
+    uint8_t oldestIdx =
+        (g_controlHistoryHead + MAX_CONTROL_CHANGES_PER_MIN - g_controlHistoryCount) %
+        MAX_CONTROL_CHANGES_PER_MIN;
+    if ((now - g_controlHistoryMs[oldestIdx]) >= RATE_WINDOW_MS) {
+      g_controlHistoryCount--;
+    } else {
+      break;
+    }
+  }
+}
+
+bool canMakeControlChange(uint32_t now) {
+  if (g_lastControlActionMs != 0 && (now - g_lastControlActionMs) < MIN_CONTROL_INTERVAL_MS) {
+    return false;
+  }
+  pruneRateHistory(now);
+  return g_controlHistoryCount < MAX_CONTROL_CHANGES_PER_MIN;
+}
+
+void recordControlChange(uint32_t now) {
+  pruneRateHistory(now);
+  g_controlHistoryMs[g_controlHistoryHead] = now;
+  g_controlHistoryHead = (g_controlHistoryHead + 1) % MAX_CONTROL_CHANGES_PER_MIN;
+  if (g_controlHistoryCount < MAX_CONTROL_CHANGES_PER_MIN) {
+    g_controlHistoryCount++;
+  }
+  g_lastControlActionMs = now;
+}
+
+void issueSafeHeaterOff(const char* reason, uint32_t now) {
+  if (!g_txApproved) return;
+  g_pendingSetpointRestart = false;
+  if (phase != Phase::Idle && phase != Phase::Stopping) {
+    requestHeaterOff(reason);
+    g_lastOffIssuedMs = now;
+    recordControlChange(now);
+    Serial.printf("[BRIDGE] OFF issued: %s\n", reason);
+  } else if (restart_heat) {
+    requestHeaterOff(reason);
+    g_lastOffIssuedMs = now;
+    recordControlChange(now);
+    Serial.printf("[BRIDGE] Cancelled restart -> OFF: %s\n", reason);
+  }
+}
+
+void recordRecent250(uint32_t canId, uint8_t dlc, const uint8_t* data, uint32_t now) {
+  for (uint8_t i = 0; i < RECENT_250K_SLOTS; ++i) {
+    if (g_recent250[i].id == canId) {
+      g_recent250[i].dlc = dlc;
+      g_recent250[i].ms = now;
+      memcpy(g_recent250[i].data, data, dlc <= 8 ? dlc : 8);
+      return;
+    }
+  }
+  g_recent250[g_recent250Head].id = canId;
+  g_recent250[g_recent250Head].dlc = dlc;
+  g_recent250[g_recent250Head].ms = now;
+  memcpy(g_recent250[g_recent250Head].data, data, dlc <= 8 ? dlc : 8);
+  g_recent250Head = (g_recent250Head + 1) % RECENT_250K_SLOTS;
+}
+
+// ============================================================================
+// Manual Single-Shot 500k Probes (Only called on explicit HTTP button click)
+// ============================================================================
+bool sendDirect500kProbe(uint16_t id, const uint8_t* data, uint8_t dlc) {
+  if (!can_ready || !g_txApproved) return false;
+  if (readRegister(0x30) & 0x08) {
+    abortPendingTransmit();
+  }
+  modifyRegister(0x2C, MCP2515::CANINTF_TX0IF, 0);
+
+  can_frame frame{};
+  frame.can_id = id;
+  frame.can_dlc = dlc;
+  memcpy(frame.data, data, dlc <= 8 ? dlc : 8);
+
+  if (g_heaterCan.sendMessage(MCP2515::TXB0, &frame) != MCP2515::ERROR_OK) {
+    return false;
+  }
+  rememberFrame(frame, true);
+  return true;
+}
+
+void send500kHeartbeatPing() {
+  if (!g_txApproved) {
+    setActionMsg("Blocked: approve TX first.");
+    return;
+  }
+  if (!can_ready) {
+    setActionMsg("500k MCP2515 not initialized.");
+    return;
+  }
+  const uint8_t payload[8] = {0x0D, 0x10, 0x82, 0xB6, 0x09, 0x20, 0x70, 0};
+  if (sendDirect500kProbe(0x60D, payload, 8)) {
+    setActionMsg("Sent 1x 0x60D heartbeat probe on 500k; check 500k RX.");
+  } else {
+    setActionMsg("500k 0x60D TXB0 failed.");
+  }
+}
+
+void send500kOffProbe(uint32_t now) {
+  if (!g_txApproved) {
+    setActionMsg("Blocked: approve TX first.");
+    return;
+  }
+  if (!can_ready) {
+    setActionMsg("500k MCP2515 not initialized.");
+    return;
+  }
+  const uint8_t offPayload[8] = {0, 0, 0xFE, 0xFF, 0xFE, 0xFF, 0, 0};
+  if (sendDirect500kProbe(0x54, offPayload, 8)) {
+    g_lastOffIssuedMs = now;
+    setActionMsg("Sent 1x safe OFF probe (0x54) on 500k; check 500k RX.");
+  } else {
+    setActionMsg("500k OFF probe TXB0 failed.");
+  }
+}
+
+void send500kWakeSequence() {
+  if (!g_txApproved) {
+    setActionMsg("Blocked: approve TX first.");
+    return;
+  }
+  if (!can_ready) {
+    setActionMsg("500k MCP2515 not initialized.");
+    return;
+  }
+  const uint8_t f5c[8] = {0x1E, 0, 0x1E, 0, 0, 0, 0, 0};
+  const uint8_t f62[8] = {0x12, 0, 0, 0, 0, 0, 0, 0xF1};
+  const uint8_t f63[8] = {0x32, 1, 1, 0, 0, 0, 0, 0};
+  sendDirect500kProbe(0x5C, f5c, 8);
+  delay(4);
+  sendDirect500kProbe(0x62, f62, 8);
+  delay(4);
+  sendDirect500kProbe(0x63, f63, 8);
+  setActionMsg("Sent 1x 0x5C/0x62/0x63 wake burst on 500k; check 500k RX.");
+}
+
+// ============================================================================
+// Hook for Future AC Cooling Captures (Rule 4)
+// ============================================================================
+void decodeCoolingFrame(uint32_t dgn, uint8_t sa, uint8_t dlc, const uint8_t* data, uint32_t now) {
+  (void)sa;
+  (void)dlc;
+  (void)data;
+  (void)now;
+  if (dgn == DGN_AC_COMMAND || dgn == DGN_AC_STATUS) {
+    // Populate once dedicated AC cooling captures are analyzed
+  }
+}
+
+// ============================================================================
+// Firefly 250k Decoder (TWAI Listen-Only)
+// ============================================================================
+void updateFireflySetpoint(uint16_t newTempF, uint32_t now) {
+  if (!g_hasFireflySetpoint || newTempF != g_fireflySetpointF) {
+    g_fireflySetpointF = newTempF;
+    g_hasFireflySetpoint = true;
+    g_setpointLastChangedMs = now;
+    Serial.printf("[FIREFLY] Setpoint -> %u F (30s settle timer started)\n", g_fireflySetpointF);
+  }
+}
+
+void processThermostatFrame(uint32_t dgn, uint8_t dlc, const uint8_t* data, uint32_t now) {
+  if (dlc < 7) return;
+
+  const uint8_t inst = data[0];
+  const uint8_t opMode = data[1] & 0x0F;
+
+  if (inst < FIREFLY_COOLING_INSTANCES) {
+    const bool coolingNow = (opMode == RVC_MODE_COOL);
+    if (coolingNow != g_zoneCoolingActive[inst]) {
+      g_zoneCoolingActive[inst] = coolingNow;
+      Serial.printf("[FIREFLY] Zone %u cooling -> %s\n", inst, coolingNow ? "ON" : "OFF");
+    }
+  }
+
+  if (inst != FIREFLY_HEATER_INSTANCE) return;
+
+  if (dgn == DGN_THERMOSTAT_COMMAND_1) {
+    g_lastCommand1RxMs = now;
+  } else if (dgn == DGN_THERMOSTAT_STATUS_1) {
+    if (g_lastCommand1RxMs != 0 && (now - g_lastCommand1RxMs) < CMD_STATUS_SUPPRESS_MS) {
+      return;
+    }
+  }
+
+  Mode mappedMode = Mode::Off;
+  if (opMode == RVC_MODE_HEAT) {
+    mappedMode = Mode::Heat;
+  } else if (opMode == RVC_MODE_FAN_ONLY && BRIDGE_FIREFLY_FAN_TO_HEATER_FAN) {
+    mappedMode = Mode::Fan;
+  }
+
+  if (mappedMode != g_fireflyDesiredMode || !g_thermostatValid) {
+    g_fireflyDesiredMode = mappedMode;
+    Serial.printf("[FIREFLY] Inst %u mode=%u -> Target=%s\n",
+                  inst, opMode, modeText(g_fireflyDesiredMode));
+  }
+
+  const uint16_t heatRaw = static_cast<uint16_t>(data[3]) |
+                           (static_cast<uint16_t>(data[4]) << 8);
+  if (rvcTempValid(heatRaw)) {
+    updateFireflySetpoint(celsiusToClampedFahrenheit(rvcRawToCelsius(heatRaw)), now);
+  }
+
+  g_thermostatValid = true;
+  g_lastThermostatRxMs = now;
+}
+
+void processFireflyTwaiMessage(const twai_message_t& msg, uint32_t now) {
+  if (!msg.extd || msg.rtr) return;
+
+  const uint32_t canId = msg.identifier & 0x1FFFFFFFUL;
+  g_250kRxCount++;
+  g_250kLastRxMs = now;
+  g_250kLastId = canId;
+  recordRecent250(canId, msg.data_length_code, msg.data, now);
+
+  const uint32_t dgn = (canId >> 8) & 0x3FFFFUL;
+  const uint8_t sa = static_cast<uint8_t>(canId & 0xFFU);
+
+  if (dgn == DGN_THERMOSTAT_AMBIENT_STATUS) {
+    if (msg.data_length_code >= 3 && msg.data[0] == FIREFLY_HEATER_INSTANCE) {
+      const uint16_t raw = static_cast<uint16_t>(msg.data[1]) |
+                           (static_cast<uint16_t>(msg.data[2]) << 8);
+      if (rvcTempValid(raw)) {
+        g_fireflyRoomRaw = celsiusToHeaterRaw(rvcRawToCelsius(raw));
+        g_fireflyRoomRxMs = now;
+        g_fireflyRoomValid = true;
+      }
+    }
+    return;
+  }
+
+  if (dgn == DGN_THERMOSTAT_COMMAND_1 || dgn == DGN_THERMOSTAT_STATUS_1) {
+    processThermostatFrame(dgn, msg.data_length_code, msg.data, now);
+    return;
+  }
+
+  decodeCoolingFrame(dgn, sa, msg.data_length_code, msg.data, now);
+}
+
+void pollFireflyTwai(uint32_t now) {
+  twai_message_t rxMsg{};
+  uint8_t count = 0;
+  while (count < MAX_RX_PER_LOOP && twai_receive(&rxMsg, 0) == ESP_OK) {
+    processFireflyTwaiMessage(rxMsg, now);
+    count++;
+  }
+}
+
+// ============================================================================
+// Bridge Logic (Zero automatic TX until g_txApproved && g_phase == LIVE)
+// ============================================================================
+void serviceCommissioningAndBridge(uint32_t now) {
+  if (!g_bussesConfirmed && g_250kRxCount > 0 && g_500kRxCount > 0) {
+    g_bussesConfirmed = true;
+    setActionMsg("Both 250k and 500k buses confirmed active!");
+  }
+
+  if (!g_txApproved) {
+    return;
+  }
+
+  if (g_phase != BridgePhase::LIVE) {
+    if (g_simCoolingTest && (phase != Phase::Idle && phase != Phase::Stopping)) {
+      issueSafeHeaterOff("Simulated AC cooling override", now);
+    }
+    return;
+  }
+
+  // ======================== FULL LIVE BRIDGE MODE ===========================
+  if (isCoolingActive(now)) {
+    issueSafeHeaterOff("AC cooling active", now);
+    return;
+  }
+
+  if (!g_thermostatValid || (now - g_lastThermostatRxMs) > THERMOSTAT_STALE_MS) {
+    issueSafeHeaterOff("Firefly thermostat signal unavailable", now);
+    return;
+  }
+
+  if (g_fireflyDesiredMode == Mode::Off) {
+    issueSafeHeaterOff("Firefly OFF", now);
+    return;
+  }
+
+  if (heaterCoreBusy()) {
+    return;
+  }
+
+  if (g_fireflyDesiredMode == Mode::Fan) {
+    if (!(phase == Phase::Running && requested == Mode::Fan)) {
+      if ((now - g_lastOffIssuedMs) >= MIN_OFF_DWELL_MS && canMakeControlChange(now)) {
+        if (phase == Phase::Running) {
+          issueSafeHeaterOff("Mode change to FAN", now);
+        } else {
+          RequestResult res = requestHeaterMode(Mode::Fan, g_fireflySetpointF, 0);
+          if (res.code == RequestCode::Accepted) {
+            recordControlChange(now);
+          }
+        }
+      }
+    }
+    return;
+  }
+
+  if (!controlRoomFresh(now) || !g_hasFireflySetpoint) {
+    return;
+  }
+
+  if (g_pendingSetpointRestart) {
+    if (phase != Phase::Idle || (now - g_lastOffIssuedMs) < MIN_OFF_DWELL_MS) {
+      return;
+    }
+    if ((now - g_setpointLastChangedMs) < SETPOINT_SETTLE_MS) {
+      return;
+    }
+
+    g_pendingResetTargetF = g_fireflySetpointF;
+    RequestResult res = requestHeaterMode(Mode::Heat, g_pendingResetTargetF, 0);
+    if (res.code == RequestCode::Accepted) {
+      g_pendingSetpointRestart = false;
+      Serial.printf("[BRIDGE] Restarting HEAT after OFF idle -> %u F\n", g_pendingResetTargetF);
+    }
+    return;
+  }
+
+  if (phase == Phase::Idle) {
+    if ((now - g_lastOffIssuedMs) < MIN_OFF_DWELL_MS) return;
+    if (!canMakeControlChange(now)) return;
+
+    RequestResult res = requestHeaterMode(Mode::Heat, g_fireflySetpointF, 0);
+    if (res.code == RequestCode::Accepted) {
+      recordControlChange(now);
+      Serial.printf("[BRIDGE] Starting HEAT -> %u F\n", g_fireflySetpointF);
+    }
+    return;
+  }
+
+  if (phase == Phase::Running && requested != Mode::Heat) {
+    issueSafeHeaterOff("Switching from FAN to HEAT", now);
+    return;
+  }
+
+  if (phase == Phase::Running && requested == Mode::Heat && g_fireflySetpointF != setpoint_f) {
+    if ((now - g_setpointLastChangedMs) < SETPOINT_SETTLE_MS) return;
+    if (!canMakeControlChange(now)) return;
+
+    g_pendingSetpointRestart = true;
+    g_pendingResetTargetF = g_fireflySetpointF;
+    requestHeaterOff("Setpoint reset (OFF before reset)");
+    g_lastOffIssuedMs = now;
+    recordControlChange(now);
+    Serial.printf("[BRIDGE] Setpoint settled 30s (%u F). Issued OFF before reset.\n",
+                  g_pendingResetTargetF);
+  }
+}
+
+// ============================================================================
+// Web UI & REST API
+// ============================================================================
+const char INDEX_HTML[] PROGMEM = R"rawliteral(
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Firefly -> Espar Bridge</title>
+<style>
+  body{font-family:system-ui,-apple-system,sans-serif;background:#111827;color:#f3f4f6;margin:0;padding:12px;max-width:780px;margin-inline:auto}
+  .sticky{position:sticky;top:0;background:#1f2937;border:1px solid #374151;border-radius:10px;padding:12px;margin-bottom:12px;z-index:10}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+  .card{background:#1f2937;border:1px solid #374151;border-radius:10px;padding:14px;margin-bottom:12px}
+  .badge{display:inline-block;padding:4px 9px;border-radius:999px;font-size:12px;font-weight:700}
+  .ok{background:#065f46;color:#a7f3d0}.warn{background:#92400e;color:#fde68a}.live{background:#1d4ed8;color:#dbeafe}.bad{background:#7f1d1d;color:#fecaca}
+  button{border:0;border-radius:8px;padding:10px 14px;font-weight:700;cursor:pointer;font-size:14px}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  .btn-live{background:#16a34a;color:#fff}.btn-warn{background:#d97706;color:#fff}
+  .btn-sec{background:#374151;color:#f3f4f6}.btn-pri{background:#2563eb;color:#fff}.btn-red{background:#dc2626;color:#fff}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:8px}
+  .kv{background:#111827;padding:8px 10px;border-radius:8px;font-size:13px}
+  .kv b{display:block;color:#9ca3af;font-size:11px;text-transform:uppercase}
+  pre{background:#111827;padding:10px;border-radius:8px;overflow:auto;font-size:12px;margin:8px 0 0}
+  h2{margin:0 0 8px;font-size:17px}
+</style>
+</head>
+<body>
+<div class="sticky">
+  <div class="row">
+    <div>
+      <span id="phaseBadge" class="badge warn">LOADING</span>
+      <span id="txBadge" class="badge bad">TX LOCKED</span>
+      <span id="b250Badge" class="badge warn">250k: 0</span>
+      <span id="b500Badge" class="badge warn">500k: 0</span>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button id="btnGoLiveTop" class="btn-live" onclick="act('golive')">GO LIVE (Skip Tests)</button>
+      <button id="btnPauseTop" class="btn-warn" style="display:none" onclick="act('pause')">Pause to Listen-Only</button>
+    </div>
+  </div>
+  <div id="msgLine" style="margin-top:8px;font-size:13px;color:#d1d5db"></div>
+</div>
+
+<div class="card">
+  <h2>Live Telemetry</h2>
+  <div class="grid">
+    <div class="kv"><b>250k Firefly RX</b><span id="t250">-</span></div>
+    <div class="kv"><b>500k Heater RX / TX</b><span id="t500">-</span></div>
+    <div class="kv"><b>Firefly Command</b><span id="tFf">-</span></div>
+    <div class="kv"><b>Ambient Temp</b><span id="tRoom">-</span></div>
+    <div class="kv"><b>Heater Core (0x2C4)</b><span id="tHeat">-</span></div>
+    <div class="kv"><b>Rules / Errors</b><span id="tRules">-</span></div>
+  </div>
+</div>
+
+<div id="stepCard" class="card">
+  <h2 id="stepTitle">Step</h2>
+  <p id="stepDesc" style="font-size:14px;color:#d1d5db;margin:6px 0 12px"></p>
+  <div id="stepControls" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+</div>
+
+<div class="card">
+  <h2>Recent 250k Firefly Frames (TWAI Listen-Only)</h2>
+  <pre id="recent250">Waiting for frames...</pre>
+</div>
+
+<script>
+const STEPS = [
+  {t:"Step 1a: Pure Passive Listen (Zero TX)", d:"TX is locked. Listening passively on 250k TWAI and 500k MCP2515. Confirm 250kRX above (wake Firefly if 0). Click Approve TX when ready to send a single 0x60D heartbeat on 500k."},
+  {t:"Step 1b: Manual 500k Wake & Bus Confirm", d:"TX approved for manual single-shot probes (nothing sends automatically). Click a button below to wake 500k if needed. Both 250k RX and 500k RX must be > 0 before continuing (or click GO LIVE)."},
+  {t:"Step 2: Verify 250k Firefly Decoding", d:"Tap Furnace, Setpoint +/-, Cool, and Heat Pump on Firefly and verify the decoded values above match."},
+  {t:"Step 3: Test Safe 500k OFF Command", d:"Send a benign OFF command to the 500k Airtronic heater and confirm TX/RX increments and heater moves to Idle."},
+  {t:"Step 4: Verify 30s Setpoint Settle & Cooling Override", d:"Adjust Firefly setpoint to watch the 30s settle countdown above, and toggle Simulated Cooling to verify immediate OFF override."},
+  {t:"Step 5: Optional Live HEAT / OFF Check", d:"Optionally send a live HEAT command (requires fresh ambient temp and Cooling=OFF), then click Test OFF or GO LIVE."},
+  {t:"Step 6: LIVE BRIDGE ACTIVE", d:"Automatic bridging is active with all safety rules (30s settle, OFF before reset, AC cooling override, rate limiting)."}
+];
+
+async function act(cmd){
+  await fetch('/api/action?cmd='+encodeURIComponent(cmd), {method:'POST'});
+  refresh();
+}
+
+function el(id){return document.getElementById(id);}
+
+async function refresh(){
+  try{
+    const r = await fetch('/api/status');
+    const s = await r.json();
+    const p = s.phase;
+
+    el('phaseBadge').textContent = (p === 6) ? 'LIVE BRIDGE' : ('TEST STEP ' + p);
+    el('phaseBadge').className = 'badge ' + (p === 6 ? 'live' : 'warn');
+
+    el('txBadge').textContent = s.txOk ? 'TX APPROVED' : 'TX LOCKED (0 TX)';
+    el('txBadge').className = 'badge ' + (s.txOk ? 'ok' : 'bad');
+
+    el('b250Badge').textContent = '250k RX: ' + s.rx250;
+    el('b250Badge').className = 'badge ' + (s.rx250 > 0 ? 'ok' : 'bad');
+
+    el('b500Badge').textContent = '500k RX: ' + s.rx500;
+    el('b500Badge').className = 'badge ' + (s.rx500 > 0 ? 'ok' : 'bad');
+
+    el('btnGoLiveTop').style.display = (p === 6) ? 'none' : 'inline-block';
+    el('btnPauseTop').style.display = (p === 6) ? 'inline-block' : 'none';
+    el('msgLine').textContent = s.msg;
+
+    el('t250').textContent = s.rx250 + ' (miss=' + s.twaiMiss + ' err=' + s.twaiErr + ')';
+    el('t500').textContent = s.rx500 + ' / ' + s.tx500 + ' (eflg=0x' + s.eflgHex + ')';
+    el('tFf').textContent = s.ffMode + ' @ ' + s.ffSpF + ' F';
+    el('tRoom').textContent = (s.roomFresh ? 'FRESH ' : 'STALE ') + s.roomF + ' F';
+    el('tHeat').textContent = s.corePhase + '/' + s.heaterMode + ' @ ' + s.heaterSpF + 'F' +
+      ' | St=0x' + s.stateHex + ' Flt=0x' + s.faultHex;
+    el('tRules').textContent = 'Settle ' + s.settleRemS + 's | Cool=' + (s.cool ? 'ON' : 'OFF') +
+      ' | Err=' + s.errTotal + (s.errRep > 1 ? ' (x' + s.errRep + ')' : '');
+
+    const info = STEPS[p] || STEPS[0];
+    el('stepTitle').textContent = info.t;
+    el('stepDesc').textContent = info.d;
+
+    let btns = '';
+    if(p === 0){
+      btns += `<button class="btn-pri" onclick="act('approve_tx_hb')">Approve TX &amp; Ping 1x 0x60D</button>`;
+      btns += `<button class="btn-sec" onclick="act('approve_tx')">Approve TX Only (No Ping)</button>`;
+      if(s.bussesOk){
+        btns += `<button class="btn-live" onclick="act('next')">Buses Ready &rarr; Step 2</button>`;
+      }
+    } else if(p === 1){
+      btns += `<button class="btn-pri" onclick="act('hb500')">Ping 1x 0x60D Heartbeat</button>`;
+      btns += `<button class="btn-sec" onclick="act('wake_seq')">Send 1x Wake (0x5C/62/63)</button>`;
+      btns += `<button class="btn-sec" onclick="act('wake500')">Send 1x Safe OFF Probe</button>`;
+      btns += `<button class="btn-live" ${s.bussesOk ? '' : 'disabled'} onclick="act('next')">Confirm Buses &amp; Next &rarr;</button>`;
+    } else if(p === 2){
+      btns += `<button class="btn-sec" onclick="act('prev')">&larr; Back</button>`;
+      btns += `<button class="btn-live" onclick="act('next')">Decode Looks Good &rarr;</button>`;
+    } else if(p === 3){
+      btns += `<button class="btn-sec" onclick="act('prev')">&larr; Back</button>`;
+      btns += `<button class="btn-pri" ${s.bussesOk ? '' : 'disabled'} onclick="act('test_off')">Send Safe OFF</button>`;
+      btns += `<button class="btn-live" onclick="act('next')">Next &rarr;</button>`;
+    } else if(p === 4){
+      btns += `<button class="btn-sec" onclick="act('prev')">&larr; Back</button>`;
+      btns += `<button class="${s.coolSim ? 'btn-red' : 'btn-warn'}" onclick="act('${s.coolSim ? 'test_cool_off' : 'test_cool_on'}')">${s.coolSim ? 'Clear Sim Cooling' : 'Simulate AC Cooling ON'}</button>`;
+      btns += `<button class="btn-live" onclick="act('next')">Next &rarr;</button>`;
+    } else if(p === 5){
+      const canHeat = s.bussesOk && s.roomFresh && !s.cool;
+      btns += `<button class="btn-sec" onclick="act('prev')">&larr; Back</button>`;
+      btns += `<button class="btn-pri" ${canHeat ? '' : 'disabled'} onclick="act('test_heat')">Test Live HEAT (${s.ffSpF} F)</button>`;
+      btns += `<button class="btn-red" ${s.bussesOk ? '' : 'disabled'} onclick="act('test_off')">Test OFF</button>`;
+      btns += `<button class="btn-live" onclick="act('golive')">GO LIVE &rarr;</button>`;
+    } else if(p === 6){
+      btns += `<button class="btn-warn" onclick="act('pause')">Pause &amp; Return to Listen-Only</button>`;
+    }
+    el('stepControls').innerHTML = btns;
+
+    el('recent250').textContent = s.frames.length ? s.frames.join('\n') : 'No 250k frames yet...';
+  } catch(e){}
+}
+
+setInterval(refresh, 1000);
+refresh();
+</script>
+</body>
+</html>
+)rawliteral";
+
+void handleRoot() {
+  server.sendHeader("Cache-Control", "no-store");
+  server.send_P(200, "text/html; charset=utf-8", INDEX_HTML);
+}
+
+void handleStatus() {
+  const uint32_t now = millis();
+
+  twai_status_info_t twaiStatus{};
+  uint32_t twaiMiss = 0;
+  uint32_t twaiErr = 0;
+  if (g_fireflyTwaiReady && twai_get_status_info(&twaiStatus) == ESP_OK) {
+    twaiMiss = twaiStatus.rx_missed_count;
+    twaiErr = twaiStatus.bus_error_count;
+  }
+
+  float roomF = 0.0f;
+  if (g_fireflyRoomValid) {
+    float c = static_cast<float>(g_fireflyRoomRaw) / 10.0f - 50.0f;
+    roomF = c * 9.0f / 5.0f + 32.0f;
+  }
+
+  uint32_t settleRemS = 0;
+  if (g_hasFireflySetpoint && (now - g_setpointLastChangedMs) < SETPOINT_SETTLE_MS) {
+    settleRemS = (SETPOINT_SETTLE_MS - (now - g_setpointLastChangedMs) + 999UL) / 1000UL;
+  }
+
+  char framesJson[700];
+  size_t pos = 0;
+  pos += snprintf(framesJson + pos, sizeof(framesJson) - pos, "[");
+  bool first = true;
+  for (uint8_t i = 0; i < RECENT_250K_SLOTS; ++i) {
+    uint8_t idx = (g_recent250Head + i) % RECENT_250K_SLOTS;
+    const RecentFrame& rf = g_recent250[idx];
+    if (rf.id == 0) continue;
+    char hexBytes[24];
+    size_t hp = 0;
+    for (uint8_t b = 0; b < rf.dlc && b < 8; ++b) {
+      hp += snprintf(hexBytes + hp, sizeof(hexBytes) - hp, "%02X%s", rf.data[b], (b + 1 < rf.dlc) ? " " : "");
+    }
+    uint32_t dgn = (rf.id >> 8) & 0x3FFFFUL;
+    pos += snprintf(framesJson + pos, sizeof(framesJson) - pos,
+                    "%s\"%08lX (DGN %05lX): %s\"",
+                    first ? "" : ",",
+                    static_cast<unsigned long>(rf.id),
+                    static_cast<unsigned long>(dgn),
+                    hexBytes);
+    first = false;
+  }
+  snprintf(framesJson + pos, sizeof(framesJson) - pos, "]");
+
+  char json[1700];
+  snprintf(json, sizeof(json),
+           "{\"phase\":%u,\"txOk\":%s,\"bussesOk\":%s,\"rx250\":%lu,\"rx500\":%lu,\"tx500\":%lu,"
+           "\"eflgHex\":\"%02X\",\"twaiMiss\":%lu,\"twaiErr\":%lu,"
+           "\"ffMode\":\"%s\",\"ffSpF\":%u,\"roomFresh\":%s,\"roomF\":%.1f,"
+           "\"corePhase\":\"%s\",\"heaterMode\":\"%s\",\"heaterSpF\":%u,"
+           "\"stateHex\":\"%02X\",\"faultHex\":\"%02X\","
+           "\"errTotal\":%lu,\"errRep\":%lu,"
+           "\"settleRemS\":%lu,\"cool\":%s,\"coolSim\":%s,\"msg\":\"%s\",\"frames\":%s}",
+           static_cast<unsigned>(g_phase),
+           g_txApproved ? "true" : "false",
+           g_bussesConfirmed ? "true" : "false",
+           static_cast<unsigned long>(g_250kRxCount),
+           static_cast<unsigned long>(g_500kRxCount),
+           static_cast<unsigned long>(g_500kTxCount),
+           g_lastErrorFlags,
+           static_cast<unsigned long>(twaiMiss),
+           static_cast<unsigned long>(twaiErr),
+           modeText(g_fireflyDesiredMode),
+           g_fireflySetpointF,
+           controlRoomFresh(now) ? "true" : "false",
+           roomF,
+           phaseText(phase),
+           modeText(requested),
+           setpoint_f,
+           state,
+           fault,
+           static_cast<unsigned long>(g_totalErrorCount),
+           static_cast<unsigned long>(g_lastErrRepeatCount),
+           static_cast<unsigned long>(settleRemS),
+           isCoolingActive(now) ? "true" : "false",
+           g_simCoolingTest ? "true" : "false",
+           g_lastActionMsg,
+           framesJson);
+
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", json);
+}
+
+void handleAction() {
+  const uint32_t now = millis();
+  String cmd = server.arg("cmd");
+
+  if (cmd == "golive") {
+    g_txApproved = true;
+    g_simCoolingTest = false;
+    g_bussesConfirmed = true;
+    g_phase = BridgePhase::LIVE;
+    setActionMsg("GO LIVE activated! Automatic bridge running.");
+  } else if (cmd == "pause") {
+    if (g_txApproved && phase != Phase::Idle && phase != Phase::Stopping) {
+      requestHeaterOff("Paused to listen-only");
+    }
+    g_phase = BridgePhase::PASSIVE_LISTEN;
+    g_txApproved = false;
+    setActionMsg("Paused & TX LOCKED. Returned to passive listen.");
+  } else if (cmd == "approve_tx") {
+    g_txApproved = true;
+    g_phase = BridgePhase::WAKE_VERIFY;
+    setActionMsg("500k TX approved (no frame sent yet). Choose a manual probe below.");
+  } else if (cmd == "approve_tx_hb") {
+    g_txApproved = true;
+    g_phase = BridgePhase::WAKE_VERIFY;
+    send500kHeartbeatPing();
+  } else if (cmd == "hb500") {
+    send500kHeartbeatPing();
+  } else if (cmd == "wake_seq") {
+    send500kWakeSequence();
+  } else if (cmd == "wake500") {
+    send500kOffProbe(now);
+  } else if (cmd == "next") {
+    if (g_phase == BridgePhase::PASSIVE_LISTEN && g_bussesConfirmed) {
+      g_txApproved = true;
+      g_phase = BridgePhase::STEP_DECODE;
+      setActionMsg("Step 2: Verify 250k Firefly decoding.");
+    } else if (g_phase == BridgePhase::WAKE_VERIFY && g_bussesConfirmed) {
+      g_phase = BridgePhase::STEP_DECODE;
+      setActionMsg("Step 2: Verify 250k Firefly decoding.");
+    } else if (g_phase == BridgePhase::STEP_DECODE) {
+      g_phase = BridgePhase::STEP_SAFE_OFF;
+      setActionMsg("Step 3: Send & verify safe 500k OFF command.");
+    } else if (g_phase == BridgePhase::STEP_SAFE_OFF) {
+      g_phase = BridgePhase::STEP_RULES;
+      setActionMsg("Step 4: Test 30s settle timer & simulated cooling override.");
+    } else if (g_phase == BridgePhase::STEP_RULES) {
+      g_simCoolingTest = false;
+      g_phase = BridgePhase::STEP_LIVE_TEST;
+      setActionMsg("Step 5: Optional single HEAT/OFF test, or click GO LIVE.");
+    }
+  } else if (cmd == "prev") {
+    if (g_phase > BridgePhase::WAKE_VERIFY && g_phase < BridgePhase::LIVE) {
+      g_simCoolingTest = false;
+      g_phase = static_cast<BridgePhase>(static_cast<uint8_t>(g_phase) - 1);
+      setActionMsg("Moved back one test step.");
+    }
+  } else if (cmd == "test_off") {
+    if (!g_txApproved || !g_bussesConfirmed) {
+      setActionMsg("Blocked: approve TX and confirm both buses first.");
+    } else {
+      RequestResult res = requestHeaterOff("Web test OFF");
+      g_lastOffIssuedMs = now;
+      recordControlChange(now);
+      setActionMsg(res.message);
+    }
+  } else if (cmd == "test_cool_on") {
+    g_simCoolingTest = true;
+    issueSafeHeaterOff("Simulated AC cooling ON", now);
+    setActionMsg("Simulated AC cooling ON -> heater forced OFF.");
+  } else if (cmd == "test_cool_off") {
+    g_simCoolingTest = false;
+    setActionMsg("Simulated AC cooling cleared.");
+  } else if (cmd == "test_heat") {
+    if (!g_txApproved || !g_bussesConfirmed) {
+      setActionMsg("Blocked: approve TX and confirm both buses first.");
+    } else if (isCoolingActive(now)) {
+      setActionMsg("Blocked: AC cooling is active.");
+    } else if (!controlRoomFresh(now)) {
+      setActionMsg("Blocked: Firefly ambient temp not fresh yet.");
+    } else {
+      RequestResult res = requestHeaterMode(Mode::Heat, g_fireflySetpointF, 0);
+      if (res.code == RequestCode::Accepted) {
+        recordControlChange(now);
+      }
+      setActionMsg(res.message);
+    }
+  }
+
+  server.send(200, "text/plain", "OK");
+}
+
+bool initFireflyTwai() {
+  twai_general_config_t g_config = TWAI_GENERAL_CONFIG_DEFAULT(
+      static_cast<gpio_num_t>(FIREFLY_TWAI_TX_PIN),
+      static_cast<gpio_num_t>(FIREFLY_TWAI_RX_PIN),
+      TWAI_MODE_LISTEN_ONLY);
+  g_config.rx_queue_len = 32;
+
+  twai_timing_config_t t_config = TWAI_TIMING_CONFIG_250KBITS();
+  twai_filter_config_t f_config = TWAI_FILTER_CONFIG_ACCEPT_ALL();
+
+  if (twai_driver_install(&g_config, &t_config, &f_config) != ESP_OK) {
+    return false;
+  }
+  return twai_start() == ESP_OK;
+}
+
+void logPeriodicStatus(uint32_t now) {
+  if ((now - g_lastStatusLogMs) < 5000UL) return;
+  g_lastStatusLogMs = now;
+
+  twai_status_info_t twaiStatus{};
+  uint32_t twaiMiss = 0;
+  uint32_t twaiErr = 0;
+  if (g_fireflyTwaiReady && twai_get_status_info(&twaiStatus) == ESP_OK) {
+    twaiMiss = twaiStatus.rx_missed_count;
+    twaiErr = twaiStatus.bus_error_count;
+  }
+
+  Serial.printf("[STATUS] UI=%u TX_OK=%d Core=%s/%s | 250kRX=%lu (miss=%lu err=%lu) | 500kRX=%lu TX=%lu EFLG=0x%02X | Errs=%lu(x%lu) | Firefly=%s %uF\n",
+                static_cast<unsigned>(g_phase),
+                g_txApproved ? 1 : 0,
+                phaseText(phase),
+                modeText(requested),
+                static_cast<unsigned long>(g_250kRxCount),
+                static_cast<unsigned long>(twaiMiss),
+                static_cast<unsigned long>(twaiErr),
+                static_cast<unsigned long>(g_500kRxCount),
+                static_cast<unsigned long>(g_500kTxCount),
+                g_lastErrorFlags,
+                static_cast<unsigned long>(g_totalErrorCount),
+                static_cast<unsigned long>(g_lastErrRepeatCount),
+                modeText(g_fireflyDesiredMode),
+                g_fireflySetpointF);
+}
+
+}  // namespace
+
+// ============================================================================
+// Hooks Required by heater_control_core.h
+// ============================================================================
+MCP2515& heaterCan() { return g_heaterCan; }
+
+bool controlRoomFresh(uint32_t now) {
+  return g_fireflyRoomValid && (now - g_fireflyRoomRxMs) <= ROOM_STALE_MS;
+}
+
+uint16_t controlRoomRaw() {
+  return g_fireflyRoomRaw;
+}
+
+bool useIntakeDiagnostic() {
+  return false;
+}
+
+bool persistHeaterSetpoint(uint16_t temperature) {
+  (void)temperature;
+  return true;
+}
+
+void addError(const char* message) {
+  g_totalErrorCount++;
+  if (strcmp(message, g_lastErrText) == 0) {
+    g_lastErrRepeatCount++;
+    snprintf(g_lastActionMsg, sizeof(g_lastActionMsg),
+             "ERR (x%lu): %s", static_cast<unsigned long>(g_lastErrRepeatCount), g_lastErrText);
+    return;
+  }
+
+  if (g_lastErrRepeatCount > 1) {
+    Serial.printf("ERROR: (previous error repeated %lu times)\n",
+                  static_cast<unsigned long>(g_lastErrRepeatCount));
+  }
+  snprintf(g_lastErrText, sizeof(g_lastErrText), "%s", message);
+  g_lastErrRepeatCount = 1;
+  Serial.printf("ERROR: %s\n", g_lastErrText);
+  snprintf(g_lastActionMsg, sizeof(g_lastActionMsg), "ERR: %s", g_lastErrText);
+}
+
+void rememberFrame(const can_frame& frame, bool tx) {
+  const uint32_t now = millis();
+  const uint32_t id = (frame.can_id & CAN_EFF_FLAG)
+                          ? (frame.can_id & CAN_EFF_MASK)
+                          : (frame.can_id & CAN_SFF_MASK);
+  if (tx) {
+    g_500kTxCount++;
+  } else {
+    g_500kRxCount++;
+    g_500kLastRxMs = now;
+    g_500kLastId = id;
+  }
+}
+
+// ============================================================================
+// Setup & Loop (Serial & Wi-Fi matching heater_web.ino)
+// ============================================================================
+void setup() {
+  Serial.begin(115200);
+  delay(500);
+  Serial.println("Firefly-Espar bridge starting (Zero-TX Listen-Only until HTTP approval)...");
+
+  pinMode(CAN_CS_PIN, OUTPUT);
+  digitalWrite(CAN_CS_PIN, HIGH);
+  pinMode(HEATER_CAN_INT_PIN, INPUT_PULLUP);
+  SPI.begin(CAN_SCK_PIN, CAN_MISO_PIN, CAN_MOSI_PIN, CAN_CS_PIN);
+
+  if (g_heaterCan.reset() == MCP2515::ERROR_OK &&
+      g_heaterCan.setBitrate(CAN_500KBPS, HEATER_CAN_CRYSTAL) == MCP2515::ERROR_OK) {
+    g_heaterCan.setNormalOneShotMode();
+    can_ready = (readRegister(0x0F) & 0xE8) == 0x08 && (readRegister(0x0E) & 0xE0) == 0x00;
+  }
+  if (!can_ready) addError("MCP2515 initialization failed");
+
+  g_fireflyTwaiReady = initFireflyTwai();
+  if (!g_fireflyTwaiReady) addError("TWAI initialization failed");
+
+  WiFi.mode(WIFI_AP);
+  if (!WiFi.softAP(BRIDGE_AP_SSID, BRIDGE_AP_PASS)) {
+    addError("Access point startup failed");
+    return;
+  }
+
+  server.on("/", HTTP_GET, handleRoot);
+  server.on("/api/status", HTTP_GET, handleStatus);
+  server.on("/api/action", HTTP_POST, handleAction);
+  server.begin();
+
+  Serial.printf("Firefly bridge ready at http://%s/ (SSID: %s)\n",
+                WiFi.softAPIP().toString().c_str(),
+                BRIDGE_AP_SSID);
+}
+
+void loop() {
+  const uint32_t now = millis();
+
+  if (can_ready) {
+    receiveFrames();
+
+    if (now - g_lastErrorPollMs >= 250) {
+      g_lastErrorPollMs = now;
+      const uint8_t flags = g_heaterCan.getErrorFlags();
+      if (flags != 0 && flags != g_lastErrorFlags) {
+        char message[64];
+        snprintf(message, sizeof(message), "MCP2515 error flags 0x%02X", flags);
+        addError(message);
+      }
+      g_lastErrorFlags = flags;
+      if (flags & (MCP2515::EFLG_RX0OVR | MCP2515::EFLG_RX1OVR)) {
+        g_heaterCan.clearRXnOVRFlags();
+      }
+      if (flags & MCP2515::EFLG_TXBO) {
+        if (phase == Phase::Stopping && restart_heat) {
+          restart_heat = false;
+          pending = Mode::Off;
+          addError("CAN bus-off; setpoint restart cancelled");
+        } else if (phase != Phase::Idle && phase != Phase::Stopping) {
+          failAndStop("CAN bus-off; OFF delivery cannot be confirmed");
+        }
+      }
+    }
+  }
+
+  if (g_fireflyTwaiReady) {
+    pollFireflyTwai(now);
+  }
+
+  serviceCommissioningAndBridge(now);
+
+  // Never run heater_control_core TX/Control loops until TX is approved via HTTP
+  // and either Step 3+ or an active heater phase is in progress
+  if (can_ready && g_txApproved && (g_phase >= BridgePhase::STEP_SAFE_OFF || phase != Phase::Idle)) {
+    serviceControl(now);
+    serviceTransmit(now);
+  }
+
+  server.handleClient();
+  logPeriodicStatus(now);
+  delay(1);
+}
+11:27 AM
+change the default ap password to "abcdefgh".  Add a setting page to allow web user to change that and save it along with the bssid name
+

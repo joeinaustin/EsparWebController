@@ -814,6 +814,140 @@ Anomalies to fix before more heat testing:
 - Open question: does `0x63` D2 = `00` make the heater use its intake sensor?
   Untested; keep `01`.
 
+## Firefly Bridge TWAI Web Commissioning UI (2026-12-17)
+
+Active sketch: `fireflybridge/fireflybridge_twai_web/fireflybridge_twai_web.ino` (~1331 lines)
+with companion files `hardware_config.h` and `heater_control_core.h` in the same folder
+(copied unmodified from `EsparWebController/fireflybridge/`).
+
+### Hardware split (active design)
+- **1x MCP2515 (500 kbit/s, SPI)** for Airtronic heater read/write
+  - `SCK` GPIO 4, `MISO` GPIO 5, `MOSI` GPIO 6, `CS` GPIO 10, `INT` GPIO 1
+  - 8 MHz MCP2515 crystal (`CAN_500KBPS`, `MCP_8MHZ`)
+- **1x ESP32-C3 internal TWAI (250 kbit/s, listen-only)** via SN65HVD230
+  transceiver for Firefly RV-C
+  - `CTX` GPIO 7, `CRX` GPIO 3 (avoids GPIO 2 strapping pin)
+  - Native 3.3V — never connect SN65HVD230 to 5V
+  - **Remove R2 (120Ω)** from SN65HVD230 before connecting to live terminated bus
+
+### Zero TX Until User Action
+Nothing transmits on boot. Transmission starts only when:
+- **GO LIVE** button is clicked (continuous bridge TX), or
+- A **test button** is clicked (single frame, one-shot)
+
+Transmission stops when:
+- **STOP LIVE BRIDGE** button is clicked, or
+- A test completes (single frame sent, then idle)
+
+- `clearPendingTransmits()` aborts the MCP2515 transmit buffer and flushes the
+  software queue on boot, on GO LIVE, and on pause.
+- No auto-heartbeat, no auto-advance, no auto-OFF fallback.
+- **GO LIVE / STOP LIVE** toggle button at top right: shows "GO LIVE (Skip
+  Tests)" (green) when idle, "STOP LIVE BRIDGE" (red) when in `BridgePhase::LIVE`.
+  Clicking STOP calls `pause()` which stops bridge TX, clears pending transmits,
+  and issues OFF if heater is running.
+- **Test Controls card** (always visible below telemetry): 5 buttons, all always
+  enabled:
+  1. Ping 1x 0x60D Heartbeat (500k CAN) — `act('hb500')`
+  2. Send 1x Safe OFF Probe (500k CAN) — `act('wake500')`
+  3. Test OFF (500k CAN) — `act('test_off')` (cancels running sim cooling test)
+  4. Test Live HEAT (N F) (500k CAN) — `act('test_heat')`
+  5. Listen 250k (TWAI CAN - RX Only) — `act('listen250k')`
+- Status badge shows "LIVE BRIDGE" or "IDLE" in the top bar.
+
+### Web UI Layout (top to bottom)
+1. **Sticky top bar** — Phase badge, 250k/500k RX counts, GO LIVE / STOP LIVE
+   toggle, Settings link
+2. **Live Telemetry card** — 250k Firefly RX, 500k Heater RX/TX, Firefly command,
+   ambient temp, heater core state, settle/cool status
+3. **Test Controls card** — Always-visible test buttons (always enabled, no gating)
+4. **Commissioning Step card** — Current step title and description
+5. **Recent 250k Firefly Frames card** — TWAI listen-only frames decoded with DGN
+6. **Sent Test / Control Frames card** — TX frames sent via MCP2515
+
+### API Endpoints
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/` | GET | Main commissioning UI (INDEX_HTML) |
+| `/api/status` | GET | JSON telemetry (phase, counts, frames, errors, liveMode) |
+| `/api/settings` | GET | AP SSID/password JSON (`/api/settings`) |
+| `/settings` | GET | Settings page HTML (`/settings`) |
+| `/settings/save` | POST | Save AP SSID/password to NVS |
+| `/settings/reset` | POST | Reset AP settings to compile-time defaults |
+| `/api/action` | POST | `?cmd=golive|pause|hb500|wake500|test_off|test_heat|test_cool_on|test_cool_off|listen250k|next|prev` |
+
+### Settings Page (NVS-persisted AP)
+- `GET /api/settings` — returns current AP SSID/password JSON
+- `POST /settings/save` — saves new SSID/password to ESP32 NVS (`Preferences`)
+- `POST /settings/reset` — resets to compile-time defaults (`EsparFireflyBridge` /
+  `abcdefgh`)
+- Changing AP disconnects the page; reconnect to new SSID and reload.
+- Password must be 8+ chars if provided; leave blank to keep current.
+
+### Serial Logging Throttling
+- Status line (`[STATUS] ...`) prints every 5s when CAN frames are being received
+  on either bus. When no CAN RX is seen for 30s, status prints once per minute
+  instead.
+- `addError()` deduplicates identical consecutive Serial messages (prints once,
+  then silently counts repeats; reports "(previous error repeated N times)" on a
+  new error).
+- Error counts exposed in `/api/status` JSON (`errTotal`, `errRep`) and shown in
+  the web UI "Rules / Errors" telemetry box.
+- **LIVE mode buffer error suppression:** When `BridgePhase::LIVE` (GO LIVE),
+  `addError()` suppresses Serial output for buffer-related errors ("queue full",
+  "transmit failed", "transmit abort failed", "buffer"). These are still counted
+  in `errTotal`/`errRep` but not printed to Serial, keeping the log clean. Only
+  unexpected errors print in LIVE mode.
+
+### Commissioning State Machine (`BridgePhase`)
+| Phase | Value | Description |
+|-------|-------|-------------|
+| `PASSIVE_LISTEN` | 0 | Listen passively on 250k & 500k (zero TX until GO LIVE or test button) |
+| `WAKE_VERIFY` | 1 | Manual probe step (no TX until button clicked) |
+| `STEP_DECODE` | 2 | Inspect live 250k Firefly decode |
+| `STEP_SAFE_OFF` | 3 | Send & confirm 500k OFF command |
+| `STEP_RULES` | 4 | Observe 30s settle timer & simulated AC cool override |
+| `STEP_LIVE_TEST` | 5 | Optional single HEAT / OFF test |
+| `LIVE` | 6 | Full automatic bridge active |
+
+**Safety rules enforced in LIVE mode:**
+1. **30s Setpoint Settle** (`SETPOINT_SETTLE_MS = 30000UL`): Any setpoint change
+   resets the timer; no reset starts until settled >= 30s.
+2. **OFF before Setpoint Reset**: Calls `requestHeaterOff`, waits `MIN_OFF_DWELL_MS`
+   (12000 ms), then `requestHeaterMode(HEAT, targetF, 0)` which also enforces
+   `SETPOINT_OFF_GAP_MS` (7001 ms) in `heater_control_core.h` (~19s total).
+3. **AC Cooling Override**: Monitors `RVC_MODE_COOL` (1) on zones 0-2 plus
+   `decodeCoolingFrame()` hook (`EXTERNAL_COOLING_HOLD_MS = 15000UL`). Immediately
+   forces OFF and blocks HEAT.
+4. **Rate Limiting**: `MIN_OFF_DWELL_MS = 12000UL`, `MIN_CONTROL_INTERVAL_MS =
+   15000UL`, rolling `RATE_WINDOW_MS = 60000UL`, `MAX_CONTROL_CHANGES_PER_MIN =
+   2`. Safety/user OFF always bypasses rate limit.
+5. **Staleness Failsafes**: `ROOM_STALE_MS = 20000UL`, `THERMOSTAT_STALE_MS =
+   30000UL` → fail-safe OFF.
+
+### Verified `heater_control_core.h` Interface Notes
+- `sendHeartbeat()` sends `0x60D` (8 zero bytes). `serviceControl()` only sends
+  automatically when `g_liveMode` is true (GO LIVE active).
+- Busy check: `(g_heaterState.txPhase != TxPhase::IDLE) || g_heaterState.stopInProgress || g_heaterState.pendingHeatRestart` (no `txPending` field).
+- `0x2C4` updates `g_heaterState.heaterActive`, `g_heaterState.heaterTempC`,
+  `g_heaterState.faultCode` (displayed in web UI).
+
+### Status
+Sketch compiles but has **not** been flashed to the ESP32-C3 or connected to
+either bus. Next steps:
+1. Desolder `R2` (`121`) from `SN65HVD230` before connecting to the live 250k
+   Firefly bus.
+2. Wire `3V3`→3.3V, `GND`→GND, `CTX`→GPIO7, `CRX`→GPIO3, `CANH`, `CANL`.
+3. Confirm MCP2515 wiring (`CS`→GPIO10, `INT`→GPIO1, `SCK`→GPIO4, `MISO`→GPIO5,
+   `MOSI`→GPIO6).
+4. Flash `fireflybridge_twai_web.ino` to ESP32-C3.
+5. Connect to `EsparFireflyBridge` (`http://192.168.4.1/`, pass `abcdefgh`).
+6. Commission via the web UI.
+
+See `fireflybridge/HANDOFF_FIREFLY_TWAI.md` and
+`fireflybridge/WIRING_ESP32C3_TWAI_MCP2515.md` for detailed bring-up and wiring.
+
+
 ## Project references
 
 - [Original project (TrooperDuper/espar-airtronic-esphome)](https://github.com/TrooperDuper/espar-airtronic-esphome)
@@ -853,3 +987,8 @@ Anomalies to fix before more heat testing:
   still pending.
 - **2026-12-13:** Added the shared "update from GitHub" Copilot workflow and a
   safe updater script for clean, fast-forward-only computer handoffs.
+- **2026-12-17:** Replaced `fireflybridge_twai_web/fireflybridge_twai_web.ino`
+  with new version adding AP settings page (`/settings`, NVS-persisted SSID +
+  password), default AP password changed to `abcdefgh`, serial error rate
+  limiting (dedup counters + `errTotal`/`errRep` in `/api/status`), and all
+  bridge commissioning logic carried forward. Not yet flashed or hardware-tested.

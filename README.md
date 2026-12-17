@@ -105,6 +105,80 @@ root sketch, it does not use `secrets.h`. Its heater control is shared in
 the web interface still uses its existing intake-derived room value. It does not start
 heat automatically after a reset.
 
+## Firefly Bridge (separate project)
+
+The `fireflybridge/` directory holds a separate ESP32-C3 sketch that bridges
+Firefly's 250 kbit/s RV-C bus to the heater's 500 kbit/s CAN bus:
+
+- **Active sketch:** `fireflybridge/fireflybridge_twai_web/fireflybridge_twai_web.ino` (~1331 lines)
+  with a SoftAP web commissioning UI (`EsparFireflyBridge` / `abcdefgh`,
+  `http://192.168.4.1/`) and a settings page (`/settings`) to change AP SSID and
+  password (saved in ESP32 NVS via `Preferences`, persists across reboots).
+- **Companion files** (same folder): `hardware_config.h` and `heater_control_core.h`
+  (copied unmodified from `EsparWebController/fireflybridge/`).
+- **Serial error rate limiting:** `addError()` deduplicates identical consecutive
+  Serial messages; error counts exposed in `/api/status` JSON (`errTotal`, `errRep`).
+- **Status log throttling:** prints every 5s when CAN frames are active, once per
+  minute when idle (no CAN RX for 30s).
+- **Commissioning steps:** passive listen → manual probe → decode verify → safe OFF
+  test → 30s settle / cooling override → live test → LIVE automatic bridge.
+- **Safety rules:** 30s setpoint settle before any reset, OFF issued before a
+  setpoint change, AC cooling forces heater OFF, max 2 control changes per
+  minute, room/thermostat staleness failsafes.
+- **Status:** compiles but has **not** been flashed or tested on either bus.
+  See `fireflybridge/HANDOFF_FIREFLY_TWAI.md` and
+  `fireflybridge/WIRING_ESP32C3_TWAI_MCP2515.md` for bring-up and wiring.
+
+### Zero TX Until User Action (Firefly Bridge)
+
+The Firefly bridge sketch sends **zero CAN frames on boot**. Transmission starts
+only when:
+
+1. **A test button is clicked** — sends a single frame on its CAN bus, then stops:
+   - `Ping 1x 0x60D Heartbeat (500k CAN)` — `POST /api/action?cmd=hb500`
+   - `Send 1x Safe OFF Probe (500k CAN)` — `POST /api/action?cmd=wake500`
+   - `Test OFF (500k CAN)` — `POST /api/action?cmd=test_off` (also cancels any
+     running simulated cooling test)
+   - `Test Live HEAT (N F) (500k CAN)` — `POST /api/action?cmd=test_heat`
+   - `Listen 250k (TWAI CAN - RX Only)` — `POST /api/action?cmd=listen250k`
+     (listen-only; reads latest frames from the Recent 250k card)
+2. **GO LIVE is clicked** — `POST /api/action?cmd=golive` starts continuous
+   automatic bridge TX with all safety rules enforced.
+
+Transmission stops when:
+
+- **STOP LIVE BRIDGE** is clicked — `POST /api/action?cmd=pause` returns to
+  passive listen, clears pending transmits, issues OFF if heater is running.
+- A test completes (single frame sent, then idle).
+
+Test buttons call `serviceTransmit(now)` directly after enqueueing, so they do
+not require `g_liveMode` to be true. Automatic bridge TX in `loop()` still
+requires `g_liveMode` AND `can_ready`.
+
+### Pinout Summary (ESP32-C3 SuperMini)
+
+| Bus | Controller | GPIO | Pin | Notes |
+|-----|-----------|------|-----|-------|
+| 250k Firefly | ESP32-C3 internal TWAI | 7 | TX (CTX) | `FIREFLY_TWAI_TX_PIN`, listen-only via SN65HVD230 |
+| 250k Firefly | ESP32-C3 internal TWAI | 3 | RX (CRX) | `FIREFLY_TWAI_RX_PIN`, avoids GPIO 2 strapping pin |
+| 500k Heater | MCP2515 (SPI) | 4 | SCK | `CAN_SCK_PIN` |
+| 500k Heater | MCP2515 (SPI) | 5 | MISO | `CAN_MISO_PIN` (via level shifter if 5V module) |
+| 500k Heater | MCP2515 (SPI) | 6 | MOSI | `CAN_MOSI_PIN` |
+| 500k Heater | MCP2515 (SPI) | 10 | CS | `HEATER_CAN_CS_PIN` / `CAN_CS_PIN` |
+| 500k Heater | MCP2515 (SPI) | 1 | INT | `HEATER_CAN_INT_PIN` (`INPUT_PULLUP`) |
+
+### Web UI Layout (top to bottom)
+
+1. **Sticky top bar** — Phase badge, 250k/500k RX counts, GO LIVE / STOP LIVE
+   toggle, Settings link
+2. **Live Telemetry card** — 250k Firefly RX, 500k Heater RX/TX, Firefly command,
+   ambient temp, heater core state, settle/cool status
+3. **Test Controls card** — Always-visible test buttons (always enabled, no gating)
+4. **Commissioning Step card** — Current step title and description
+5. **Recent 250k Firefly Frames card** — TWAI listen-only frames decoded with DGN
+6. **Sent Test / Control Frames card** — TX frames sent via MCP2515
+
+
 ## Hardware
 
 This sketch expects an **MCP2515 CAN controller** connected over SPI. A board

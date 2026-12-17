@@ -2,95 +2,108 @@
 
 This is a separate Arduino project for an eventual software gateway between
 Firefly's 250 kbit/s RV-C bus and the heater's 500 kbit/s CAN bus. It uses
-one ESP32-C3 and two MCP2515 CAN controllers/transceivers on separate buses.
+one ESP32-C3 with:
+
+- **1x MCP2515 (500 kbit/s, SPI)** for Airtronic heater read/write
+- **1x ESP32-C3 internal TWAI (250 kbit/s, listen-only)** via SN65HVD230
+  transceiver for Firefly RV-C
+
 The CANH/CANL pairs must never be connected together.
 
-## Current state
+## Active Sketch
 
-This project uses the same
-[heater-control core](../heater_control_core.h) as the web
-controller, but has no web server or Wi-Fi interface. By default, both
-MCP2515s are listen-only and the sketch displays separate received-frame and
-overflow-event counts. It does not transmit, ACK, forward, control the heater,
-or save raw traces in this configuration. Counters do not prove complete
-reception. The shared core is in the parent repository; keep it with this
-project when building the sketch.
-Before any hardware initialization, the sketch requires the second chip-select
-pin, level-shifter OE pin, and second module's oscillator frequency to be
-explicitly configured. Its default configuration leaves CAN inactive.
-`ENABLE_HEATER_CONTROL` and `FIREFLY_MAPPING_VERIFIED` are also false. Do not
-enable control until the Firefly decoder, command freshness and loss handling,
-room sensor, and complete heater behavior have been verified.
+`fireflybridge/fireflybridge_twai_web/fireflybridge_twai_web.ino` (~1331 lines)
+with companion files `hardware_config.h` and `heater_control_core.h` in the same
+folder (copied unmodified from `EsparWebController/fireflybridge/`).
 
-The future decoder can call:
+## Zero TX Until User Action
 
-- `updateFireflyRoomTemperature(celsius_tenths)` with a verified room value
-  from -20.0 to 60.0 C. Values expire after 15 seconds; missing, invalid or
-  stale room data prevents heat or attempts OFF. No heater-intake substitute
-  or UDS temperature polling is used by this project.
-- `requestFireflyHeat(setpoint_fahrenheit, limit_minutes)` and
-  `requestFireflyFan(setpoint_fahrenheit, limit_minutes)`. Setpoints are
-  45-99 F; the time limit is zero for no limit or a multiple of 10 minutes.
-- `requestFireflyOff()` for an explicit OFF and `fireflyInputLost()` when
-  verified Firefly control input becomes stale or unavailable. The decoder
-  must establish and enforce the appropriate input timeout from evidence.
+Nothing transmits on boot. Transmission starts only when:
+
+- **GO LIVE** button is clicked (continuous bridge TX), or
+- A **test button** is clicked (single frame, one-shot)
+
+Transmission stops when:
+
+- **STOP LIVE BRIDGE** button is clicked, or
+- A test completes (single frame sent, then idle)
+
+**Test Controls card** (always visible below telemetry): 5 buttons, all always
+enabled:
+
+1. Ping 1x 0x60D Heartbeat (500k CAN) — `act('hb500')`
+2. Send 1x Safe OFF Probe (500k CAN) — `act('wake500')`
+3. Test OFF (500k CAN) — `act('test_off')` (cancels running sim cooling test)
+4. Test Live HEAT (N F) (500k CAN) — `act('test_heat')`
+5. Listen 250k (TWAI CAN - RX Only) — `act('listen250k')`
+
+Test buttons call `serviceTransmit(now)` directly after enqueueing — they do
+not require `g_liveMode` to be true. Automatic bridge TX in `loop()` still
+requires `g_liveMode` AND `can_ready`.
+
+## SoftAP Web Commissioning UI
+
+- **SoftAP:** `EsparFireflyBridge` / `abcdefgh` at `http://192.168.4.1/`
+- **Settings page:** `http://192.168.4.1/settings` to change AP SSID/password
+  (saved in ESP32 NVS via `Preferences`)
+- **Serial error rate limiting:** duplicate error messages are deduplicated;
+  counts exposed in `/api/status` (`errTotal`, `errRep`)
+- **Status log throttling:** prints every 5s when CAN active, once per minute
+  when idle (no RX for 30s)
+- **LIVE mode buffer error suppression:** buffer errors counted but not printed
+  to Serial while in LIVE mode
+
+It does not transmit, ACK, forward, or control the heater until you advance
+through the commissioning steps and click GO LIVE. Setpoints in this bridge
+are held in RAM only; reboot does not start heating. No incoming Firefly frame
+currently calls the heater control functions until the bridge reaches LIVE
+mode and the decoder maps Firefly thermostat commands to heater commands.
+
+## API Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/` | GET | Main commissioning UI |
+| `/api/status` | GET | JSON telemetry (phase, counts, frames, errors, liveMode) |
+| `/api/settings` | GET | AP SSID/password JSON |
+| `/settings` | GET | Settings page HTML |
+| `/settings/save` | POST | Save AP SSID/password to NVS |
+| `/settings/reset` | POST | Reset AP settings to compile-time defaults |
+| `/api/action` | POST | `?cmd=golive|pause|hb500|wake500|test_off|test_heat|test_cool_on|test_cool_off|listen250k|next|prev` |
+
+## Hardware and Bring-Up Checklist
+
+Before any hardware initialization, confirm:
+
+1. SN65HVD230 `3V3` → 3.3V (never 5V), `GND` → GND, `CTX` → GPIO 7,
+   `CRX` → GPIO 3
+2. **Remove R2 (120Ω)** from the transceiver board before connecting to a live,
+   already-terminated Firefly bus
+3. MCP2515 `CS` → GPIO 10, `INT` → GPIO 1, `SCK` → GPIO 4, `MISO` → GPIO 5,
+   `MOSI` → GPIO 6
+4. Flash `fireflybridge_twai_web.ino` (with `hardware_config.h` and
+   `heater_control_core.h` in `fireflybridge_twai_web/`).
 
 Check each `RequestResult`: an accepted request is not proof of delivery or
-heater response. Setpoints in this bridge are held in RAM only; reboot does
-not start heating. No incoming Firefly frame currently calls these functions.
+heater response.
 
-The existing [Firefly capture project](../RVC250Kfireflytest/README.md)
-records raw traffic for discovering commands; it has not yet been tested on
-the Firefly bus. Its complete dumps are needed to identify and validate heat
-on/off, setpoint, and Firefly room-temperature messages. A selected thermostat
-mode alone does not necessarily mean an active heat request. Do not invent
-command mappings or assume a temperature sensor is broadcast.
-
-## Hardware and bring-up
-
-- The existing heater interface uses SCK GPIO 4, MISO GPIO 5, MOSI GPIO 6,
-  CS GPIO 10, and an 8 MHz MCP2515 crystal. Confirm the actual wiring and
-  oscillator before use.
-- Add a second MCP2515/transceiver with its own CS; it shares SPI SCK, MOSI,
-  and MISO only if each unselected module releases MISO. Select its crystal
-  frequency independently. Confirm safe, unused ESP32-C3 pins, including boot
-  strapping and USB considerations, before changing the sketch defaults.
-- The prior plan uses a TXS0108E level shifter with a separate OE GPIO and
-  10 kOhm OE-to-ground pull-down. Verify the actual devices, voltage levels,
-  supplies, common reference and decoupling before wiring. Do not assume a
-  TXS/TXB part or a 5 V MCP2515 module is directly safe for 3.3 V GPIO.
-  Leave OE disabled until both power rails are stable. The sketch cannot
-  detect rail stability. Validate shared MISO, OE, and signal integrity;
-  the initial SPI clock is 1 MHz.
-- Check isolation and each bus's existing termination independently. These
-  modules are not necessarily galvanically isolated. Listen-only mode avoids
-  intentional CAN transmission and ACK, but bad wiring or a faulty transceiver
-  can still disturb a live bus.
-- Do not operate the OEM and custom heater controllers simultaneously.
-  Before any later active heater test, use safe exhaust ventilation and an
-  independent emergency stop. The existing web controller's external room
-  sensor requirement and unresolved OEM differences remain separate issues.
-
-The previous dual-CAN hardware plan and remaining design questions are in
-[the heater project's handoff](../HANDOFF.md#future-can-bridge).
-First test each interface separately on a safe bench, then together. The
-current polling diagnostic is not a lossless capture or proof that the final
-gateway can handle peak bus traffic.
-
-For compilation, open `fireflybridge.ino` in Arduino IDE, select the ESP32-C3
-board and enable USB CDC on boot. The sketch uses the autowp MCP2515 library.
-Uploading it replaces the firmware on that ESP32; it does not modify the other
-projects. It has not been uploaded or tested on hardware.
-
-## Future implementation
+## Future Implementation
 
 Identify Firefly demand, setpoint, and a reliable room temperature from
 captures; define explicit allowed messages and freshness/failure handling;
-then implement and simulate the decoder that calls the functions above. The
-shared core includes OFF-before-changed-setpoint ordering, transmit aborts,
-and timing; heater-side behavior is not yet hardware-validated or proven
-OEM-equivalent. Do not forward arbitrary traffic between buses or use the
-heater's yellow wire.
+then implement and simulate the decoder that calls the heater control
+functions above. The shared core includes OFF-before-changed-setpoint ordering,
+transmit aborts, and timing; heater-side behavior is not yet hardware-validated
+or proven OEM-equivalent. Do not forward arbitrary traffic between buses or use
+the heater's yellow wire.
+
+## Compilation
+
+Open `fireflybridge_twai_web/fireflybridge_twai_web.ino` in Arduino IDE,
+select the ESP32-C3 board and enable USB CDC on boot. The sketch uses the
+autowp MCP2515 library and the ESP32 TWAI driver. Uploading it replaces the
+firmware on that ESP32; it does not modify the other projects.
+It has not been uploaded or tested on hardware.
 
 Run the host-side mocked integration tests with
 `.\tests\run-sim.ps1 -Compiler <path-to-g++.exe>`. These tests do not emulate
