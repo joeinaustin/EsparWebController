@@ -655,40 +655,40 @@ const char HOME_HTML[] PROGMEM = R"rawliteral(
 <body>
 <div class="card">
   <h2 style="margin-top:0">Firefly &rarr; Espar Bridge</h2>
-  <p>Choose a page below. Every page links back to this home screen.</p>
+  <p>Main landing page. Status summary and links to every sub-page.</p>
 </div>
 
 <div class="status-row" id="homeStatus">
   <div class="grid">
-    <div class="kv"><b>Phase</b><span id="homePhase">-</span></div>
-    <div class="kv"><b>Bridge TX</b><span id="homeTx">-</span></div>
-    <div class="kv"><b>250k Firefly RX</b><span id="home250">-</span></div>
-    <div class="kv"><b>500k Heater RX / TX</b><span id="home500">-</span></div>
-    <div class="kv"><b>Errors</b><span id="homeErr">-</span></div>
+    <div class="kv"><b>Phase</b><span id="homePhase" class="badge warn">-</span></div>
+    <div class="kv"><b>Bridge TX</b><span id="homeTx" class="badge bad">IDLE</span></div>
+    <div class="kv"><b>250k Firefly RX</b><span id="home250" class="badge bad">-</span></div>
+    <div class="kv"><b>500k Heater RX/TX</b><span id="home500" class="badge bad">-</span></div>
+    <div class="kv"><b>Errors</b><span id="homeErr" class="badge bad">-</span></div>
   </div>
 </div>
 
 <div class="card">
   <h3>Bridge Commissioning UI</h3>
-  <p>Main control page: test buttons, GO LIVE / STOP LIVE, telemetry, recent frames, commissioning steps.</p>
+  <p>Main control page: GO LIVE / STOP LIVE, telemetry, commissioning steps, recent TX/RX frames (500k MCP2515). No test buttons here.</p>
   <button class="btn-pri" onclick="location.href='/bridge'">Open Bridge UI</button>
 </div>
 
 <div class="card">
-  <h3>500k Heater Test Page</h3>
-  <p>All 500k test buttons: Ping Heartbeat, Safe OFF Probe, Test OFF, Test Live HEAT, Listen 250k.</p>
+  <h3>500k Heater CAN Test</h3>
+  <p>Test buttons send a single frame on the 500k MCP2515 bus. Disabled when LIVE BRIDGE is active.</p>
   <button class="btn-sec" onclick="location.href='/test-500k'">Open 500k Test Page</button>
 </div>
 
 <div class="card">
-  <h3>250k Firefly Test Page</h3>
-  <p>Listen-only page showing heater mode, ambient temp, setpoint, and recent 250k frames.</p>
+  <h3>250k Firefly CAN Test</h3>
+  <p>Listen-only page showing primary Firefly frame status. No TX possible on 250k bus.</p>
   <button class="btn-sec" onclick="location.href='/test-250k'">Open 250k Test Page</button>
 </div>
 
 <div class="card">
   <h3>Access Point Settings</h3>
-  <p>Change Wi-Fi AP name (SSID) and password. Saved in ESP32 NVS and persists across reboots.</p>
+  <p>Change Wi-Fi AP name (SSID) and password. Saved in ESP32 NVS.</p>
   <button class="btn-sec" onclick="location.href='/settings'">Open Settings</button>
 </div>
 
@@ -751,9 +751,7 @@ button.sent:after{content:" ▪"}
     </div>
     <div style="display:flex;gap:8px">
       <button class="btn-sec" onclick="location.href='/'">Home</button>
-      <button class="btn-sec" onclick="location.href='/settings'">Settings</button>
-      <button class="btn-sec" onclick="location.href='/test-500k'">500k Test</button>
-      <button class="btn-sec" onclick="location.href='/test-250k'">250k Test</button>
+      <button class="btn-sec" onclick="history.back()">Back</button>
       <button id="btnGoLiveTop" class="btn-live" style="font-size:18px;padding:20px 32px;min-height:60px" onclick="act('golive')">GO LIVE (Skip Tests)</button>
     </div>
   </div>
@@ -770,12 +768,6 @@ button.sent:after{content:" ▪"}
     <div class="kv"><b>Heater Core (0x2C4)</b><span id="tHeat">-</span></div>
     <div class="kv"><b>30s Settle / Cool</b><span id="tRules">-</span></div>
   </div>
-</div>
-
-<div id="testControlsCard" class="card">
-  <h2>Test Controls</h2>
-  <p id="testControlsDesc" style="font-size:14px;color:#d1d5db;margin:6px 0 12px">IDLE. Click a test button to send a single frame, or GO LIVE for continuous bridging.</p>
-  <div id="testControls" style="display:flex;flex-wrap:wrap;gap:12px"></div>
 </div>
 
 <div class="card">
@@ -860,21 +852,6 @@ async function refresh(){
     el('stepTitle').textContent = info.t;
     el('stepDesc').textContent = info.d;
 
-    const liveMode = s.liveMode;
-    const disabled = liveMode ? 'disabled' : '';
-    const disabledTip = liveMode ? ' (bridge is live — tests disabled)' : '';
-    let testBtns = '';
-    testBtns += `<button class="btn-pri" ${disabled} onclick="act('hb500')">Ping 1x 0x60D Heartbeat (500k CAN)${disabledTip}</button>`;
-    testBtns += `<button class="btn-sec" ${disabled} onclick="act('wake500')">Send 1x Safe OFF Probe (500k CAN)${disabledTip}</button>`;
-    testBtns += `<button class="btn-warn" ${disabled} onclick="act('test_off')">Test OFF — Cancels All Tests${disabledTip}</button>`;
-    testBtns += `<button class="btn-red" ${disabled} onclick="act('test_heat')">Test Live HEAT (${s.ffSpF} F) (500k CAN)${disabledTip}</button>`;
-    testBtns += `<button class="btn-sec" ${disabled} onclick="act('listen250k')">Listen 250k (TWAI CAN - RX Only)${disabledTip}</button>`;
-    el('testControls').innerHTML = testBtns;
-
-    el('testControlsDesc').textContent = liveMode
-      ? 'LIVE BRIDGE is active. Test buttons are disabled.'
-      : 'IDLE. Click a test button to send a single frame on its CAN bus, or GO LIVE for continuous bridging.';
-
     el('recent250').textContent = s.frames.length ? s.frames.join('\n') : 'No 250k frames yet...';
     const txLines = s.txFrames.length ? s.txFrames : [];
     const rxLines = s.rxFrames.length ? s.rxFrames : [];
@@ -932,6 +909,11 @@ button.sent:after{content:" ▪"}
 </style>
 </head>
 <body>
+<div class="nav-row">
+  <button class="btn-sec" onclick="location.href='/'">Home</button>
+  <button class="btn-sec" onclick="history.back()">Back</button>
+</div>
+
 <div class="card">
   <h2 style="margin-top:0">Access Point Settings</h2>
   <form id="settingsForm">
@@ -941,10 +923,6 @@ button.sent:after{content:" ▪"}
     <input id="pass" name="pass" type="password" maxlength="63">
     <p class="warn">Changing the AP will disconnect this page. Reconnect to the new network and reopen the bridge URL after saving.</p>
     <div style="display:flex;gap:8px;margin-top:12px">
-      <button class="btn-sec" onclick="location.href='/'">Home</button>
-      <button class="btn-sec" onclick="location.href='/bridge'">Bridge UI</button>
-      <button class="btn-sec" onclick="location.href='/test-500k'">500k Test</button>
-      <button class="btn-sec" onclick="location.href='/test-250k'">250k Test</button>
       <button class="btn-pri" type="submit">Save & Apply</button>
       <button type="button" class="btn-sec" onclick="location.href='/'">Cancel</button>
       <button type="button" class="btn-red" style="margin-left:auto" onclick="if(confirm('Reset AP settings to defaults?')){fetch('/settings/reset',{method:'POST'}).then(()=>location.reload())}">Reset to Defaults</button>
@@ -1021,30 +999,28 @@ const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
 
 <div class="nav-row">
   <button class="btn-sec" onclick="location.href='/'">Home</button>
-  <button class="btn-sec" onclick="location.href='/bridge'">Bridge UI</button>
-  <button class="btn-sec" onclick="location.href='/settings'">Settings</button>
-  <button class="btn-sec" onclick="location.href='/test-250k'">250k Test Page</button>
+  <button class="btn-sec" onclick="history.back()">Back</button>
 </div>
 
-<div class="live-toggle" id="liveToggle">
-  <span><strong id="liveLabel">IDLE</strong> — Bridge TX</span>
-  <button id="liveBtn" class="btn-live" onclick="act('golive')">GO LIVE</button>
+<div class="live-toggle" id="liveToggle500k">
+  <span><strong id="liveLabel500k">IDLE</strong> — Bridge TX</span>
+  <button id="liveBtn500k" class="btn-live" onclick="act('golive')">GO LIVE</button>
 </div>
 
 <div class="card">
   <h3>Last Test Result</h3>
-  <div id="testResult" class="result none">No test run yet.</div>
+  <div id="testResult500k" class="result none">No test run yet.</div>
 </div>
 
 <div class="card">
   <h3>Test Buttons (500k CAN)</h3>
-  <p id="testButtonsDesc" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
-  <div id="testControls" style="display:flex;flex-wrap:wrap;gap:12px"></div>
+  <p id="testButtonsDesc500k" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
+  <div id="testControls500k" style="display:flex;flex-wrap:wrap;gap:12px"></div>
 </div>
 
 <div class="card">
   <h3>Sent Test / Control Frames (500k MCP2515)</h3>
-  <pre id="txFrames">No frames sent yet...</pre>
+  <pre id="txFrames500k">No frames sent yet...</pre>
 </div>
 
 <script>
@@ -1064,9 +1040,8 @@ async function refresh(){
     const s = await r.json();
     const liveMode = s.liveMode === 'true';
 
-    // Live toggle
-    const liveBtn = el('liveBtn');
-    const liveLabel = el('liveLabel');
+    const liveBtn = el('liveBtn500k');
+    const liveLabel = el('liveLabel500k');
     if(liveMode){
       liveLabel.textContent = 'LIVE BRIDGE';
       liveLabel.className = 'badge live';
@@ -1081,21 +1056,19 @@ async function refresh(){
       liveBtn.onclick = function(){ act('golive'); };
     }
 
-    // Last test result
-    const resDiv = el('testResult');
+    const resDiv = el('testResult500k');
     if(s.lastTestMs > 0){
       const ok = s.lastTestOk === 'true';
       resDiv.className = 'result ' + (ok ? 'ok' : 'bad');
-      resDiv.textContent = s.lastTestCmd + ' — ' + (ok ? 'OK (frame queued)' : 'FAILED (blocked or not accepted)') + ' (' + ((s.lastTestMs - s.lastTestMs) ? '' : '') + ')';
+      resDiv.textContent = s.lastTestCmd + ' — ' + (ok ? 'OK (frame queued)' : 'FAILED (blocked or not accepted)');
     } else {
       resDiv.className = 'result none';
       resDiv.textContent = 'No test run yet.';
     }
 
-    // Test buttons - disabled when live
     const disabled = liveMode ? 'disabled' : '';
     const disabledTip = liveMode ? ' (bridge is live — tests disabled)' : '';
-    el('testButtonsDesc').textContent = liveMode
+    el('testButtonsDesc500k').textContent = liveMode
       ? 'LIVE BRIDGE is active. Test buttons are disabled.'
       : 'Bridge is IDLE. Test buttons are enabled.';
 
@@ -1105,9 +1078,9 @@ async function refresh(){
     testBtns += `<button class="btn-warn" ${disabled} onclick="act('test_off')">Test OFF — Cancels All Tests${disabledTip}</button>`;
     testBtns += `<button class="btn-red" ${disabled} onclick="act('test_heat')">Test Live HEAT (${s.ffSpF} F) (500k CAN)${disabledTip}</button>`;
     testBtns += `<button class="btn-sec" ${disabled} onclick="act('listen250k')">Listen 250k (TWAI CAN - RX Only)${disabledTip}</button>`;
-    el('testControls').innerHTML = testBtns;
+    el('testControls500k').innerHTML = testBtns;
 
-    el('txFrames').textContent = s.txFrames.length ? s.txFrames.join('\n') : 'No frames sent yet...';
+    el('txFrames500k').textContent = s.txFrames.length ? s.txFrames.join('\n') : 'No frames sent yet...';
   } catch(e){}
 }
 setInterval(refresh, 1000);
@@ -1155,34 +1128,32 @@ const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
 
 <div class="nav-row">
   <button class="btn-sec" onclick="location.href='/'">Home</button>
-  <button class="btn-sec" onclick="location.href='/bridge'">Bridge UI</button>
-  <button class="btn-sec" onclick="location.href='/settings'">Settings</button>
-  <button class="btn-sec" onclick="location.href='/test-500k'">500k Test Page</button>
+  <button class="btn-sec" onclick="history.back()">Back</button>
 </div>
 
-<div class="live-toggle" id="liveToggle">
-  <span><strong id="liveLabel">IDLE</strong> — Bridge TX</span>
-  <button id="liveBtn" class="btn-live" onclick="act('golive')">GO LIVE</button>
+<div class="live-toggle" id="liveToggle250k">
+  <span><strong id="liveLabel250k">IDLE</strong> — Bridge TX</span>
+  <button id="liveBtn250k" class="btn-live" onclick="act('golive')">GO LIVE</button>
 </div>
 
 <div class="card">
   <h3>Primary Firefly Frame Status (250k TWAI Listen-Only)</h3>
   <div class="grid">
-    <div class="kv"><b>Heater Mode</b><span id="ffMode">-</span></div>
-    <div class="kv"><b>Mode Last Updated</b><span id="lastModeMs">never</span></div>
-    <div class="kv"><b>Setpoint</b><span id="ffSpF">-</span> °F</div>
-    <div class="kv"><b>Setpoint Last Updated</b><span id="lastSetpointMs">never</span></div>
-    <div class="kv"><b>Ambient Temp</b><span id="roomF">-</span> °F</div>
-    <div class="kv"><b>Ambient Last Updated</b><span id="lastRoomMs">never</span></div>
-    <div class="kv"><b>Last 250k Frame</b><span id="last250RxMs">never</span></div>
-    <div class="kv"><b>250k RX Count</b><span id="rx250">0</span></div>
+    <div class="kv"><b>Heater Mode</b><span id="ffMode250k">-</span></div>
+    <div class="kv"><b>Mode Last Updated</b><span id="lastModeMs250k">never</span></div>
+    <div class="kv"><b>Setpoint</b><span id="ffSpF250k">-</span> °F</div>
+    <div class="kv"><b>Setpoint Last Updated</b><span id="lastSetpointMs250k">never</span></div>
+    <div class="kv"><b>Ambient Temp</b><span id="roomF250k">-</span> °F</div>
+    <div class="kv"><b>Ambient Last Updated</b><span id="lastRoomMs250k">never</span></div>
+    <div class="kv"><b>Last 250k Frame</b><span id="last250RxMs250k">never</span></div>
+    <div class="kv"><b>250k RX Count</b><span id="rx250250k">0</span></div>
   </div>
   <p style="font-size:12px;color:#9ca3af">Mode values: OFF=heater off, COOL=cooling active (forces heater OFF), HEAT=heater heating, AUTO/FAN_ONLY/AUX_HEAT=heater OFF</p>
 </div>
 
 <div class="card">
   <h3>Recent 250k Firefly Frames (TWAI Listen-Only)</h3>
-  <pre id="recent250">Waiting for frames...</pre>
+  <pre id="recent250250k">Waiting for frames...</pre>
 </div>
 
 <script>
@@ -1210,9 +1181,8 @@ async function refresh(){
     const s = await r.json();
     const liveMode = s.liveMode === 'true';
 
-    // Live toggle
-    const liveBtn = el('liveBtn');
-    const liveLabel = el('liveLabel');
+    const liveBtn = el('liveBtn250k');
+    const liveLabel = el('liveLabel250k');
     if(liveMode){
       liveLabel.textContent = 'LIVE BRIDGE';
       liveLabel.className = 'badge live';
@@ -1227,19 +1197,18 @@ async function refresh(){
       liveBtn.onclick = function(){ act('golive'); };
     }
 
-    // Primary frame status
-    el('ffMode').textContent = s.ffMode;
-    el('ffMode').className = 'badge ' + (s.ffMode === 'OFF' ? 'bad' : (s.ffMode === 'HEAT' ? 'ok' : 'warn'));
-    el('lastModeMs').textContent = fmtMs(s.lastModeMs);
-    el('ffSpF').textContent = s.ffSpF;
-    el('lastSetpointMs').textContent = fmtMs(s.lastSetpointMs);
-    el('roomF').textContent = s.roomFresh ? s.roomF : 'STALE';
-    el('roomF').className = 'badge ' + (s.roomFresh ? 'ok' : 'bad');
-    el('lastRoomMs').textContent = fmtMs(s.lastRoomMs);
-    el('last250RxMs').textContent = fmtMs(s.last250RxMs);
-    el('rx250').textContent = s.rx250;
+    el('ffMode250k').textContent = s.ffMode;
+    el('ffMode250k').className = 'badge ' + (s.ffMode === 'OFF' ? 'bad' : (s.ffMode === 'HEAT' ? 'ok' : 'warn'));
+    el('lastModeMs250k').textContent = fmtMs(s.lastModeMs);
+    el('ffSpF250k').textContent = s.ffSpF;
+    el('lastSetpointMs250k').textContent = fmtMs(s.lastSetpointMs);
+    el('roomF250k').textContent = s.roomFresh ? s.roomF : 'STALE';
+    el('roomF250k').className = 'badge ' + (s.roomFresh ? 'ok' : 'bad');
+    el('lastRoomMs250k').textContent = fmtMs(s.lastRoomMs);
+    el('last250RxMs250k').textContent = fmtMs(s.last250RxMs);
+    el('rx250250k').textContent = s.rx250;
 
-    el('recent250').textContent = s.frames.length ? s.frames.join('\n') : 'No 250k frames yet...';
+    el('recent250250k').textContent = s.frames.length ? s.frames.join('\n') : 'No 250k frames yet...';
   } catch(e){}
 }
 setInterval(refresh, 1000);
@@ -1459,11 +1428,45 @@ void handleStatus() {
   server.send(200, "application/json", json);
 }
 
-void handleAction() {
+void processBridgeCmd(const char* cmd, const char* source) {
   const uint32_t now = millis();
-  String cmd = server.arg("cmd");
+  String cmdStr(cmd);
+  cmdStr.toLowerCase();
+  const bool serialSource = (strcmp(source, "serial") == 0);
+  const auto serialPrint = [&](const char* msg) {
+    if (serialSource) Serial.println(msg);
+  };
 
-  if (cmd == "golive") {
+  if (cmdStr == "help") {
+    if (serialSource) {
+      Serial.println("Commands: HELP, STATUS, GO LIVE/GOLIVE, PAUSE/STOP, HB500, WAKE500, TEST OFF, TEST HEAT [F], TEST COOL ON/OFF, LISTEN250K, NEXT, PREV, DUMP, SIM COOL ON/OFF");
+    }
+    return;
+  }
+
+  if (cmdStr == "status") {
+    if (serialSource) {
+      Serial.printf("[STATUS] phase=%u live=%d bussesOk=%d rx250=%lu rx500=%lu tx500=%lu txFailed=%lu\n",
+                    static_cast<unsigned>(g_phase),
+                    g_liveMode ? 1 : 0,
+                    g_bussesConfirmed ? 1 : 0,
+                    static_cast<unsigned long>(g_250kRxCount),
+                    static_cast<unsigned long>(g_500kRxCount),
+                    static_cast<unsigned long>(g_500kTxCount),
+                    static_cast<unsigned long>(g_txFailedCount));
+      Serial.printf("[STATUS] ffMode=%s ffSpF=%u roomFresh=%d cool=%d coolSim=%d errTotal=%lu errRep=%lu\n",
+                    modeText(g_fireflyDesiredMode),
+                    g_fireflySetpointF,
+                    controlRoomFresh(now) ? 1 : 0,
+                    isCoolingActive(now) ? 1 : 0,
+                    g_simCoolingTest ? 1 : 0,
+                    static_cast<unsigned long>(g_totalErrorCount),
+                    static_cast<unsigned long>(g_lastErrRepeatCount));
+    }
+    return;
+  }
+
+  if (cmdStr == "golive") {
     g_simCoolingTest = false;
     g_bussesConfirmed = true;
     g_liveMode = true;
@@ -1473,7 +1476,8 @@ void handleAction() {
     snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "GO LIVE");
     g_lastTestOk = true;
     g_lastTestMs = now;
-  } else if (cmd == "pause") {
+    serialPrint("[SERIAL] GO LIVE activated. Automatic bridge running (TX now enabled).");
+  } else if (cmdStr == "pause" || cmdStr == "stop") {
     g_liveMode = false;
     g_simCoolingTest = false;
     g_phase = BridgePhase::PASSIVE_LISTEN;
@@ -1488,33 +1492,38 @@ void handleAction() {
     snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "PAUSE");
     g_lastTestOk = true;
     g_lastTestMs = now;
-  } else if (cmd == "hb500") {
+    serialPrint("[SERIAL] Paused. Returned to passive listen (zero TX).");
+  } else if (cmdStr == "hb500") {
     if (!can_ready) {
       setActionMsg("500k MCP2515 not initialized.");
       snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Ping Heartbeat");
       g_lastTestOk = false;
       g_lastTestMs = now;
+      serialPrint("[SERIAL] 500k MCP2515 not initialized.");
     } else {
       send500kHeartbeatPing(now);
       serviceTransmit(now);
       snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Ping Heartbeat");
       g_lastTestOk = true;
       g_lastTestMs = now;
+      serialPrint("[SERIAL] Ping 1x 0x60D Heartbeat (500k CAN) sent.");
     }
-  } else if (cmd == "wake500") {
+  } else if (cmdStr == "wake500") {
     if (!can_ready) {
       setActionMsg("500k MCP2515 not initialized.");
       snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Safe OFF Probe");
       g_lastTestOk = false;
       g_lastTestMs = now;
+      serialPrint("[SERIAL] 500k MCP2515 not initialized.");
     } else {
       send500kOffWake(now);
       serviceTransmit(now);
       snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Safe OFF Probe");
       g_lastTestOk = true;
       g_lastTestMs = now;
+      serialPrint("[SERIAL] Send 1x Safe OFF Probe (500k CAN) sent.");
     }
-  } else if (cmd == "next") {
+  } else if (cmdStr == "next") {
     if (g_phase == BridgePhase::WAKE_VERIFY && g_bussesConfirmed) {
       g_phase = BridgePhase::STEP_DECODE;
       setActionMsg("Step 2: Verify 250k Firefly decoding.");
@@ -1529,14 +1538,15 @@ void handleAction() {
       g_phase = BridgePhase::STEP_LIVE_TEST;
       setActionMsg("Step 5: Optional single HEAT/OFF test, or click GO LIVE.");
     }
-  } else if (cmd == "prev") {
+    serialPrint("[SERIAL] NEXT");
+  } else if (cmdStr == "prev") {
     if (g_phase > BridgePhase::WAKE_VERIFY && g_phase < BridgePhase::LIVE) {
       g_simCoolingTest = false;
       g_phase = static_cast<BridgePhase>(static_cast<uint8_t>(g_phase) - 1);
       setActionMsg("Moved back one test step.");
     }
-  } else if (cmd == "listen250k") {
-    // Listen-only: report latest 250k frames seen on TWAI bus
+    serialPrint("[SERIAL] PREV");
+  } else if (cmdStr == "listen250k") {
     if (g_recent250Head == 0 && g_250kRxCount == 0) {
       setActionMsg("250k listen: no frames seen yet.");
     } else {
@@ -1545,9 +1555,10 @@ void handleAction() {
     snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Listen 250k");
     g_lastTestOk = true;
     g_lastTestMs = now;
-  } else if (cmd == "test_off") {
+    serialPrint("[SERIAL] Listen 250k");
+  } else if (cmdStr == "test_off") {
     g_simCoolingTest = false;
-    RequestResult res = requestHeaterOff("Web test OFF - cancelling all tests");
+    RequestResult res = requestHeaterOff("Serial test OFF - cancelling all tests");
     g_lastOffIssuedMs = now;
     recordControlChange(now);
     setActionMsg(res.message);
@@ -1555,7 +1566,8 @@ void handleAction() {
     snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Test OFF");
     g_lastTestOk = (res.code == RequestCode::Accepted);
     g_lastTestMs = now;
-  } else if (cmd == "test_cool_on") {
+    if (serialSource) Serial.printf("[SERIAL] Test OFF: %s\n", res.message);
+  } else if (cmdStr == "test_cool_on") {
     g_simCoolingTest = true;
     issueSafeHeaterOff("Simulated AC cooling ON", now);
     setActionMsg("Simulated AC cooling ON -> heater forced OFF.");
@@ -1563,23 +1575,27 @@ void handleAction() {
     snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Sim Cooling ON");
     g_lastTestOk = true;
     g_lastTestMs = now;
-  } else if (cmd == "test_cool_off") {
+    serialPrint("[SERIAL] Simulated AC cooling ON -> heater forced OFF.");
+  } else if (cmdStr == "test_cool_off") {
     g_simCoolingTest = false;
     setActionMsg("Simulated AC cooling cleared.");
     snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Sim Cooling OFF");
     g_lastTestOk = true;
     g_lastTestMs = now;
-  } else if (cmd == "test_heat") {
+    serialPrint("[SERIAL] Simulated AC cooling cleared.");
+  } else if (cmdStr == "test_heat") {
     if (isCoolingActive(now)) {
       setActionMsg("Blocked: AC cooling is active.");
       snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Test HEAT");
       g_lastTestOk = false;
       g_lastTestMs = now;
+      serialPrint("[SERIAL] Blocked: AC cooling is active.");
     } else if (!controlRoomFresh(now)) {
       setActionMsg("Blocked: Firefly ambient temp not fresh yet.");
       snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Test HEAT");
       g_lastTestOk = false;
       g_lastTestMs = now;
+      serialPrint("[SERIAL] Blocked: Firefly ambient temp not fresh yet.");
     } else {
       RequestResult res = requestHeaterMode(Mode::Heat, g_fireflySetpointF, 0);
       if (res.code == RequestCode::Accepted) {
@@ -1590,9 +1606,36 @@ void handleAction() {
       snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Test HEAT");
       g_lastTestOk = (res.code == RequestCode::Accepted);
       g_lastTestMs = now;
+      if (serialSource) Serial.printf("[SERIAL] Test HEAT: %s\n", res.message);
     }
+  } else if (cmdStr == "dump") {
+    if (serialSource) {
+      Serial.printf("[DUMP] phase=%u live=%d bussesOk=%d rx250=%lu rx500=%lu tx500=%lu txFailed=%lu\n",
+                    static_cast<unsigned>(g_phase),
+                    g_liveMode ? 1 : 0,
+                    g_bussesConfirmed ? 1 : 0,
+                    static_cast<unsigned long>(g_250kRxCount),
+                    static_cast<unsigned long>(g_500kRxCount),
+                    static_cast<unsigned long>(g_500kTxCount),
+                    static_cast<unsigned long>(g_txFailedCount));
+      Serial.printf("[DUMP] ffMode=%s ffSpF=%u roomFresh=%d cool=%d coolSim=%d\n",
+                    modeText(g_fireflyDesiredMode),
+                    g_fireflySetpointF,
+                    controlRoomFresh(now) ? 1 : 0,
+                    isCoolingActive(now) ? 1 : 0,
+                    g_simCoolingTest ? 1 : 0);
+    }
+    return;
   }
 
+  if (serialSource) {
+    Serial.printf("[SERIAL] cmd=%s ok=%d\n", cmdStr.c_str(), g_lastTestOk ? 1 : 0);
+  }
+}
+
+void handleAction() {
+  String cmd = server.arg("cmd");
+  processBridgeCmd(cmd.c_str(), "web");
   server.send(200, "text/plain", "OK");
 }
 
@@ -1838,6 +1881,23 @@ void loop() {
   }
 
   server.handleClient();
+
+  // Serial command input (newline-terminated): HELP, STATUS, GO LIVE, PAUSE,
+  // HB500, WAKE500, TEST OFF, TEST HEAT, TEST COOL ON/OFF, LISTEN250K, NEXT,
+  // PREV, DUMP, SIM COOL ON/OFF
+  static String serialLine;
+  while (Serial.available()) {
+    char c = (char)Serial.read();
+    if (c == '\n' || c == '\r') {
+      if (serialLine.length() > 0) {
+        processBridgeCmd(serialLine.c_str(), "serial");
+        serialLine = "";
+      }
+    } else {
+      serialLine += c;
+    }
+  }
+
   logPeriodicStatus(now);
   delay(1);
 }

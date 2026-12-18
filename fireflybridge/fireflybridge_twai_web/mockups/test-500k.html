@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>500k Heater CAN Test — Firefly -> Espar Bridge</title>
+<title>Firefly -> Espar Bridge — 500k Test</title>
 <style>
   body{font-family:system-ui,-apple-system,sans-serif;background:#111827;color:#f3f4f6;margin:0;padding:16px;max-width:780px;margin-inline:auto}
   .card{background:#1f2937;border:1px solid #374151;border-radius:10px;padding:16px;margin-bottom:16px}
@@ -33,101 +33,113 @@
 </style>
 </head>
 <body>
+
+<div class="nav-row">
+  <button class="btn-sec" onclick="location.href='/'">Home</button>
+  <button class="btn-sec" onclick="history.back()">Back</button>
+</div>
+
 <div class="card">
   <h2 style="margin-top:0">500k Heater CAN Test</h2>
   <p>Test buttons send a single frame on the 500k MCP2515 bus. Disabled when LIVE BRIDGE is active.</p>
 </div>
 
-<div class="nav-row">
-  <button class="btn-sec" onclick="location.href='/'">Home</button>
-  <button class="btn-sec" onclick="location.href='/bridge'">Bridge UI</button>
-  <button class="btn-sec" onclick="location.href='/settings'">Settings</button>
-  <button class="btn-sec" onclick="location.href='/test-250k'">250k Test Page</button>
-</div>
-
-<div class="live-toggle" id="liveToggle">
-  <span><strong id="liveLabel">IDLE</strong> — Bridge TX</span>
-  <button id="liveBtn" class="btn-live" onclick="act('golive')">GO LIVE</button>
+<div class="live-toggle" id="liveToggle500k">
+  <span><strong id="liveLabel500k">IDLE</strong> — Bridge TX</span>
+  <button id="liveBtn500k" class="btn-live" onclick="toggleLive500k()">GO LIVE</button>
 </div>
 
 <div class="card">
   <h3>Last Test Result</h3>
-  <div id="testResult" class="result none">No test run yet.</div>
+  <div id="testResult500k" class="result none">No test run yet.</div>
 </div>
 
 <div class="card">
   <h3>Test Buttons (500k CAN)</h3>
-  <p id="testButtonsDesc" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
-  <div id="testControls" style="display:flex;flex-wrap:wrap;gap:12px"></div>
+  <p id="testButtonsDesc500k" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
+  <div id="testControls500k" style="display:flex;flex-wrap:wrap;gap:12px"></div>
 </div>
 
 <div class="card">
   <h3>Sent Test / Control Frames (500k MCP2515)</h3>
-  <pre id="txFrames">No frames sent yet...</pre>
+  <pre id="txFrames500k">No frames sent yet...</pre>
 </div>
 
 <script>
-async function act(cmd){
-  document.querySelectorAll('button').forEach(b=>{b.classList.add('sent');b.disabled=true});
-  const res = await fetch('/api/action?cmd='+encodeURIComponent(cmd), {method:'POST'});
-  const t = await res.text();
-  document.querySelectorAll('button.sent').forEach(b=>{b.classList.remove('sent');b.disabled=false});
-  refresh();
+let liveMode = false;
+
+function toggleLive500k(){
+  liveMode = !liveMode;
+  updateLiveToggle('liveToggle500k','liveLabel500k','liveBtn500k', liveMode);
+  refreshAll();
 }
 
-function el(id){return document.getElementById(id);}
-
-async function refresh(){
-  try{
-    const r = await fetch('/api/status');
-    const s = await r.json();
-    const liveMode = s.liveMode === 'true';
-
-    const liveBtn = el('liveBtn');
-    const liveLabel = el('liveLabel');
-    if(liveMode){
-      liveLabel.textContent = 'LIVE BRIDGE';
-      liveLabel.className = 'badge live';
-      liveBtn.textContent = 'STOP LIVE BRIDGE';
-      liveBtn.className = 'btn-red';
-      liveBtn.onclick = function(){ act('pause'); };
-    } else {
-      liveLabel.textContent = 'IDLE';
-      liveLabel.className = 'badge bad';
-      liveBtn.textContent = 'GO LIVE';
-      liveBtn.className = 'btn-live';
-      liveBtn.onclick = function(){ act('golive'); };
-    }
-
-    const resDiv = el('testResult');
-    if(s.lastTestMs > 0){
-      const ok = s.lastTestOk === 'true';
-      resDiv.className = 'result ' + (ok ? 'ok' : 'bad');
-      resDiv.textContent = s.lastTestCmd + ' — ' + (ok ? 'OK (frame queued)' : 'FAILED (blocked or not accepted)');
-    } else {
-      resDiv.className = 'result none';
-      resDiv.textContent = 'No test run yet.';
-    }
-
-    const disabled = liveMode ? 'disabled' : '';
-    const disabledTip = liveMode ? ' (bridge is live — tests disabled)' : '';
-    el('testButtonsDesc').textContent = liveMode
-      ? 'LIVE BRIDGE is active. Test buttons are disabled.'
-      : 'Bridge is IDLE. Test buttons are enabled.';
-
-    let testBtns = '';
-    testBtns += `<button class="btn-pri" ${disabled} onclick="act('hb500')">Ping 1x 0x60D Heartbeat (500k CAN)${disabledTip}</button>`;
-    testBtns += `<button class="btn-sec" ${disabled} onclick="act('wake500')">Send 1x Safe OFF Probe (500k CAN)${disabledTip}</button>`;
-    testBtns += `<button class="btn-warn" ${disabled} onclick="act('test_off')">Test OFF — Cancels All Tests${disabledTip}</button>`;
-    testBtns += `<button class="btn-red" ${disabled} onclick="act('test_heat')">Test Live HEAT (${s.ffSpF} F) (500k CAN)${disabledTip}</button>`;
-    testBtns += `<button class="btn-sec" ${disabled} onclick="act('listen250k')">Listen 250k (TWAI CAN - RX Only)${disabledTip}</button>`;
-    el('testControls').innerHTML = testBtns;
-
-    el('txFrames').textContent = s.txFrames.length ? s.txFrames.join('\n') : 'No frames sent yet...';
-  } catch(e){}
+function updateLiveToggle(containerId, labelId, btnId, isLive){
+  const label = document.getElementById(labelId);
+  const btn = document.getElementById(btnId);
+  if(isLive){
+    label.textContent = 'LIVE BRIDGE';
+    label.className = 'badge live';
+    btn.textContent = 'STOP LIVE BRIDGE';
+    btn.className = 'btn-red';
+    btn.onclick = function(){ liveMode=false; updateLiveToggle(containerId,labelId,btnId,false); refreshAll(); };
+  } else {
+    label.textContent = 'IDLE';
+    label.className = 'badge bad';
+    btn.textContent = 'GO LIVE';
+    btn.className = 'btn-live';
+    btn.onclick = function(){ liveMode=true; updateLiveToggle(containerId,labelId,btnId,true); refreshAll(); };
+  }
 }
-setInterval(refresh, 1000);
-refresh();
+
+let frameLog = [];
+
+function addFrameLine(dir, id, hex){
+  const now = new Date();
+  const ts = now.toLocaleTimeString([], {hour12:false});
+  frameLog.unshift(`[${ts}] ${dir} ${id}: ${hex}`);
+  if(frameLog.length > 12) frameLog.pop();
+  document.getElementById('txFrames500k').textContent = frameLog.join('\n');
+}
+
+function testButton(btn, label, id, hex, ok){
+  btn.classList.add('sent');
+  btn.disabled = true;
+  setTimeout(()=>{
+    btn.classList.remove('sent');
+    btn.disabled = false;
+  }, 1500);
+  addFrameLine('TX', id, hex);
+  const res = document.getElementById('testResult500k');
+  res.textContent = label + ' — ' + (ok ? 'OK (frame queued)' : 'FAILED (blocked or not accepted)');
+  res.className = 'result ' + (ok ? 'ok' : 'bad');
+}
+
+function renderTestButtons(){
+  const container = document.getElementById('testControls500k');
+  const disabled = liveMode ? 'disabled' : '';
+  const tip = liveMode ? ' (bridge is live — tests disabled)' : '';
+  container.innerHTML =
+    `<button class="btn-warn" ${disabled} onclick="testButton(this,'Test OFF','0000054','00 00',true)${tip ? ' disabled' : ''}">Test OFF — Cancels All Tests${tip}</button>`+
+    `<button class="btn-pri" ${disabled} onclick="testButton(this,'Heartbeat 0x60D','0000054','00 00',true)${tip ? ' disabled' : ''}">Ping 1x 0x60D Heartbeat (500k CAN)${tip}</button>`+
+    `<button class="btn-sec" ${disabled} onclick="testButton(this,'OFF Probe','0000054','00 00',true)${tip ? ' disabled' : ''}">Send 1x Safe OFF Probe (500k CAN)${tip}</button>`+
+    `<button class="btn-red" ${disabled} onclick="testButton(this,'Test Live HEAT','0000054','01 05',true)${tip ? ' disabled' : ''}">Test Live HEAT (500k CAN)${tip}</button>`;
+}
+
+function refreshAll(){
+  const res500 = document.getElementById('testResult500k');
+  if(res500) {
+    res500.textContent = liveMode ? 'Tests disabled while LIVE BRIDGE is active.' : 'No test run yet.';
+    res500.className = liveMode ? 'result bad' : 'result none';
+  }
+  document.getElementById('testButtonsDesc500k').textContent = liveMode
+    ? 'LIVE BRIDGE is active. Test buttons are disabled.'
+    : 'Bridge is IDLE. Test buttons are enabled.';
+  renderTestButtons();
+}
+
+renderTestButtons();
 </script>
+
 </body>
 </html>

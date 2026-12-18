@@ -41,6 +41,32 @@ Test buttons call `serviceTransmit(now)` directly after enqueueing — they do
 not require `g_liveMode` to be true. Automatic bridge TX in `loop()` still
 requires `g_liveMode` AND `can_ready`.
 
+### Serial Command Interface
+
+GO LIVE and all test commands are also available via USB serial (115200 baud,
+newline-terminated, case-insensitive):
+
+| Command | Action |
+|---------|--------|
+| `HELP` | Print available commands |
+| `STATUS` | Print bridge status (phase, live mode, counts, errors) |
+| `GO LIVE` / `GOLIVE` | Activate continuous bridge TX (skip tests) |
+| `PAUSE` / `STOP` | Return to passive listen, issue OFF if heater running |
+| `HB500` | Send 1x 0x60D heartbeat on 500k CAN |
+| `WAKE500` | Send 1x safe OFF probe on 500k CAN |
+| `TEST OFF` | Send heater OFF command, cancels all tests |
+| `TEST HEAT [F]` | Send HEAT command at current Firefly setpoint |
+| `TEST COOL ON` | Enable simulated AC cooling (forces heater OFF) |
+| `TEST COOL OFF` | Disable simulated AC cooling |
+| `LISTEN250K` | Report latest 250k TWAI frames |
+| `NEXT` | Advance one commissioning step |
+| `PREV` | Move back one commissioning step |
+| `DUMP` | Print full state dump |
+| `SIM COOL ON` / `SIM COOL OFF` | Toggle simulated cooling override |
+
+Each command prints `[SERIAL] ...` confirmation and `ok=1/0` result. Web UI
+(`/api/action?cmd=...`) uses the same command handler.
+
 ## SoftAP Web Commissioning UI
 
 All pages link back to Home (`/`). No page is orphaned.

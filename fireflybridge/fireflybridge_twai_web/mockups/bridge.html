@@ -3,48 +3,43 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Bridge UI — Firefly -> Espar</title>
+<title>Firefly -> Espar Bridge — Bridge UI</title>
 <style>
   body{font-family:system-ui,-apple-system,sans-serif;background:#111827;color:#f3f4f6;margin:0;padding:12px;max-width:780px;margin-inline:auto}
-  .sticky{position:sticky;top:0;background:#1f2937;border:1px solid #374151;border-radius:10px;padding:12px;margin-bottom:12px;z-index:10}
-  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
   .card{background:#1f2937;border:1px solid #374151;border-radius:10px;padding:14px;margin-bottom:12px}
   .badge{display:inline-block;padding:4px 9px;border-radius:999px;font-size:12px;font-weight:700}
   .ok{background:#065f46;color:#a7f3d0}.warn{background:#92400e;color:#fde68a}.live{background:#1d4ed8;color:#dbeafe}.bad{background:#7f1d1d;color:#fecaca}
   button{border:0;border-radius:10px;padding:24px 36px;font-weight:900;cursor:pointer;font-size:19px;min-height:64px;min-width:140px}
   button:active{transform:scale(0.97)}
-  button.sent{background:#6b7280!important;color:#e5e7eb!important;opacity:1;pointer-events:none}
-  button.sent:after{content:" ▪"}
-  button:disabled{opacity:.4;cursor:not-allowed}
-  .btn-live{background:#16a34a;color:#fff}.btn-warn{background:#d97706;color:#fff}
-  .btn-sec{background:#374151;color:#f3f4f6}.btn-pri{background:#2563eb;color:#fff}.btn-red{background:#dc2626;color:#fff}
+  .btn-sec{background:#374151;color:#f3f4f6}.btn-pri{background:#2563eb;color:#fff}.btn-live{background:#16a34a;color:#fff}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:8px}
   .kv{background:#111827;padding:8px 10px;border-radius:8px;font-size:13px}
   .kv b{display:block;color:#9ca3af;font-size:11px;text-transform:uppercase}
-  pre{background:#111827;padding:10px;border-radius:8px;overflow:auto;font-size:12px;margin:8px 0 0}
+  pre{background:#111827;padding:10px;border-radius:8px;overflow:auto;font-size:12px;margin:8px 0 0;min-height:120px;max-height:400px}
   h2{margin:0 0 8px;font-size:17px}
-  input{background:#111827;border:1px solid #374151;color:#f3f4f6;padding:6px 8px;border-radius:6px;width:100%;box-sizing:border-box}
-  label{font-size:12px;color:#9ca3af;display:block;margin-bottom:4px}
+  p{font-size:13px;color:#d1d5db;margin:8px 0}
+  .sticky{position:sticky;top:0;background:#1f2937;border:1px solid #374151;border-radius:10px;padding:12px;margin-bottom:12px;z-index:10}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+  .msg{margin-top:8px;font-size:13px;color:#d1d5db}
 </style>
 </head>
 <body>
+
 <div class="sticky">
   <div class="row">
     <div>
       <span id="phaseBadge" class="badge warn">LOADING</span>
       <span id="txBadge" class="badge bad">IDLE</span>
-      <span id="b250Badge" class="badge warn">250k: 0</span>
-      <span id="b500Badge" class="badge warn">500k: 0</span>
+      <span id="b250Badge" class="badge bad">250k: 0</span>
+      <span id="b500Badge" class="badge bad">500k: 0</span>
     </div>
     <div style="display:flex;gap:8px">
       <button class="btn-sec" onclick="location.href='/'">Home</button>
-      <button class="btn-sec" onclick="location.href='/settings'">Settings</button>
-      <button class="btn-sec" onclick="location.href='/test-500k'">500k Test</button>
-      <button class="btn-sec" onclick="location.href='/test-250k'">250k Test</button>
-      <button id="btnGoLiveTop" class="btn-live" style="font-size:18px;padding:20px 32px;min-height:60px" onclick="act('golive')">GO LIVE (Skip Tests)</button>
+      <button class="btn-sec" onclick="history.back()">Back</button>
+      <button id="btnGoLiveTop" class="btn-live" style="font-size:18px;padding:20px 32px;min-height:60px">GO LIVE (Skip Tests)</button>
     </div>
   </div>
-  <div id="msgLine" style="margin-top:8px;font-size:13px;color:#d1d5db"></div>
+  <div class="msg" id="msgLine">Listening passively on both buses. TX is locked until you approve it via the web UI.</div>
 </div>
 
 <div class="card">
@@ -59,16 +54,10 @@
   </div>
 </div>
 
-<div id="testControlsCard" class="card">
-  <h2>Test Controls</h2>
-  <p id="testControlsDesc" style="font-size:14px;color:#d1d5db;margin:6px 0 12px">IDLE. Click a test button to send a single frame, or GO LIVE for continuous bridging.</p>
-  <div id="testControls" style="display:flex;flex-wrap:wrap;gap:12px"></div>
-</div>
-
 <div class="card">
   <h2>Commissioning Step</h2>
-  <p id="stepTitle" style="font-size:16px;color:#9ca3af">Step 0: Passive Listen</p>
-  <p id="stepDesc" style="font-size:14px;color:#d1d5db;margin:6px 0 12px">Listening passively on 250k TWAI and 500k MCP2515. No frame will be sent until you approve TX.</p>
+  <p id="stepTitle" style="font-size:16px;color:#9ca3af">Step 1: Passive Listen (Zero TX)</p>
+  <p id="stepDesc" style="font-size:14px;color:#d1d5db;margin:6px 0 12px">Listening passively on 250k TWAI and 500k MCP2515. No frame will be sent until you click GO LIVE.</p>
 </div>
 
 <div class="card">
@@ -78,117 +67,12 @@
 
 <div class="card">
   <h2>Recent TX / RX Frames (500k MCP2515)</h2>
-  <pre id="txFrames">No frames sent yet...</pre>
+  <pre id="txFrames"><span style="color:#fecaca">FAILED TX: 2</span>
+<span style="color:#a7f3d0">TX 0000054: 00 00</span>
+<span style="color:#93c5fd">RX 0000055: 01 00 00 00</span>
+<span style="color:#a7f3d0">TX 0000054: 01 05</span>
+<span style="color:#93c5fd">RX 0000055: 02 00 00 00</span></pre>
 </div>
 
-<script>
-const STEPS = [
-  {t:"Step 1: Passive Listen (Zero TX)", d:"Listening passively on 250k TWAI and 500k MCP2515. No frame will be sent until you click Approve TX."},
-  {t:"Step 2: TX Approved — Manual Probes", d:"TX is approved. Use the buttons below to send a single 0x60D heartbeat or safe OFF probe on 500k. Nothing sends automatically."},
-  {t:"Step 3: Verify 250k Firefly Decoding", d:"Tap Furnace, Setpoint +/-, Cool, and Heat Pump on Firefly and verify the decoded values above match."},
-  {t:"Step 4: Test Safe 500k OFF Command", d:"Send a benign OFF command to the 500k Airtronic heater and confirm TX/RX increments and heater moves to Idle."},
-  {t:"Step 5: Verify 30s Setpoint Settle & Cooling Override", d:"Adjust Firefly setpoint to watch the 30s settle countdown above, and toggle Simulated Cooling to verify immediate OFF override."},
-  {t:"Step 6: Optional Live HEAT / OFF Check", d:"Optionally send a live HEAT command (requires fresh ambient temp and Cooling=OFF), then click Test OFF or GO LIVE."},
-  {t:"Step 7: LIVE BRIDGE ACTIVE", d:"Automatic bridging is active with all safety rules (30s settle, OFF before reset, AC cooling override, rate limiting)."}
-];
-
-async function act(cmd){
-  document.querySelectorAll('button').forEach(b=>{b.classList.add('sent');b.disabled=true});
-  const res = await fetch('/api/action?cmd='+encodeURIComponent(cmd), {method:'POST'});
-  const t = await res.text();
-  document.querySelectorAll('button.sent').forEach(b=>{b.classList.remove('sent');b.disabled=false});
-  refresh();
-}
-
-function el(id){return document.getElementById(id);}
-
-async function refresh(){
-  try{
-    const r = await fetch('/api/status');
-    const s = await r.json();
-    const p = s.phase;
-
-    el('phaseBadge').textContent = (p === 6) ? 'LIVE BRIDGE' : ('TEST STEP ' + p);
-    el('phaseBadge').className = 'badge ' + (p === 6 ? 'live' : 'warn');
-
-    el('txBadge').textContent = s.liveMode ? 'LIVE BRIDGE' : 'IDLE';
-    el('txBadge').className = 'badge ' + (s.liveMode ? 'live' : 'bad');
-
-    el('b250Badge').textContent = '250k RX: ' + s.rx250;
-    el('b250Badge').className = 'badge ' + (s.rx250 > 0 ? 'ok' : 'bad');
-
-    el('b500Badge').textContent = '500k RX: ' + s.rx500;
-    el('b500Badge').className = 'badge ' + (s.rx500 > 0 ? 'ok' : 'bad');
-
-    const isLive = (p === 6);
-    const topBtn = el('btnGoLiveTop');
-    topBtn.style.display = 'inline-block';
-    if(isLive){
-      topBtn.textContent = 'STOP LIVE BRIDGE';
-      topBtn.className = 'btn-red';
-      topBtn.onclick = function(){ act('pause'); };
-    } else {
-      topBtn.textContent = 'GO LIVE (Skip Tests)';
-      topBtn.className = 'btn-live';
-      topBtn.onclick = function(){ act('golive'); };
-    }
-    el('msgLine').textContent = s.msg;
-
-    el('t250').textContent = s.rx250 + ' (miss=' + s.twaiMiss + ' err=' + s.twaiErr + ')';
-    el('t500').textContent = s.rx500 + ' / ' + s.tx500 + (s.last500 ? ' ('+s.last500+')' : '');
-    el('tFf').textContent = s.ffMode + ' @ ' + s.ffSpF + ' F';
-    el('tRoom').textContent = (s.roomFresh ? 'FRESH ' : 'STALE ') + s.roomF + ' F';
-    el('tHeat').textContent = s.corePhase + '/' + s.heaterMode + ' @ ' + s.heaterSpF + 'F' +
-      ' | St=0x' + s.stateHex + ' Flt=0x' + s.faultHex;
-    el('tRules').textContent = 'Settle ' + s.settleRemS + 's | Cool=' + (s.cool ? 'ON' : 'OFF') +
-      ' | Err=' + s.errTotal + (s.errRep > 1 ? ' (x' + s.errRep + ')' : '');
-
-    const info = STEPS[p] || STEPS[0];
-    el('stepTitle').textContent = info.t;
-    el('stepDesc').textContent = info.d;
-
-    const liveMode = s.liveMode;
-    const disabled = liveMode ? 'disabled' : '';
-    const disabledTip = liveMode ? ' (bridge is live — tests disabled)' : '';
-    let testBtns = '';
-    testBtns += `<button class="btn-pri" ${disabled} onclick="act('hb500')">Ping 1x 0x60D Heartbeat (500k CAN)${disabledTip}</button>`;
-    testBtns += `<button class="btn-sec" ${disabled} onclick="act('wake500')">Send 1x Safe OFF Probe (500k CAN)${disabledTip}</button>`;
-    testBtns += `<button class="btn-warn" ${disabled} onclick="act('test_off')">Test OFF — Cancels All Tests${disabledTip}</button>`;
-    testBtns += `<button class="btn-red" ${disabled} onclick="act('test_heat')">Test Live HEAT (${s.ffSpF} F) (500k CAN)${disabledTip}</button>`;
-    testBtns += `<button class="btn-sec" ${disabled} onclick="act('listen250k')">Listen 250k (TWAI CAN - RX Only)${disabledTip}</button>`;
-    el('testControls').innerHTML = testBtns;
-
-    el('testControlsDesc').textContent = liveMode
-      ? 'LIVE BRIDGE is active. Test buttons are disabled.'
-      : 'IDLE. Click a test button to send a single frame on its CAN bus, or GO LIVE for continuous bridging.';
-
-    el('recent250').textContent = s.frames.length ? s.frames.join('\n') : 'No 250k frames yet...';
-    const txLines = s.txFrames.length ? s.txFrames : [];
-    const rxLines = s.rxFrames.length ? s.rxFrames : [];
-    const allLines = [...txLines, ...rxLines];
-    let html = '';
-    if (allLines.length === 0) {
-      html = 'No frames yet...';
-    } else {
-      if (s.txFailed > 0) {
-        html += '<span style="color:#fecaca">FAILED TX: ' + s.txFailed + '</span>\n';
-      }
-      allLines.forEach(function(line){
-        if (line.startsWith('TX')) {
-          html += '<span style="color:#a7f3d0">' + line + '</span>\n';
-        } else if (line.startsWith('RX')) {
-          html += '<span style="color:#93c5fd">' + line + '</span>\n';
-        } else {
-          html += line + '\n';
-        }
-      });
-    }
-    el('txFrames').innerHTML = html;
-  } catch(e){}
-}
-
-setInterval(refresh, 1000);
-refresh();
-</script>
 </body>
 </html>

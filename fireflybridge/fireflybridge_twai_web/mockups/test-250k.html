@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>250k Firefly CAN Test — Firefly -> Espar Bridge</title>
+<title>Firefly -> Espar Bridge — 250k Test</title>
 <style>
   body{font-family:system-ui,-apple-system,sans-serif;background:#111827;color:#f3f4f6;margin:0;padding:16px;max-width:780px;margin-inline:auto}
   .card{background:#1f2937;border:1px solid #374151;border-radius:10px;padding:16px;margin-bottom:16px}
@@ -11,11 +11,7 @@
   .ok{background:#065f46;color:#a7f3d0}.warn{background:#92400e;color:#fde68a}.live{background:#1d4ed8;color:#dbeafe}.bad{background:#7f1d1d;color:#fecaca}
   button{border:0;border-radius:10px;padding:24px 36px;font-weight:900;cursor:pointer;font-size:19px;min-height:64px;min-width:140px;display:block;width:100%;margin:10px 0}
   button:active{transform:scale(0.97)}
-  button.sent{background:#6b7280!important;color:#e5e7eb!important;opacity:1;pointer-events:none}
-  button.sent:after{content:" ▪"}
-  button:disabled{opacity:.4;cursor:not-allowed}
-  .btn-pri{background:#2563eb;color:#fff}.btn-sec{background:#374151;color:#f3f4f6}
-  .btn-live{background:#16a34a;color:#fff}
+  .btn-sec{background:#374151;color:#f3f4f6}.btn-live{background:#16a34a;color:#fff}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
   .kv{background:#111827;padding:10px 12px;border-radius:8px;font-size:13px}
   .kv b{display:block;color:#9ca3af;font-size:11px;text-transform:uppercase}
@@ -28,100 +24,68 @@
 </style>
 </head>
 <body>
+
+<div class="nav-row">
+  <button class="btn-sec" onclick="location.href='/'">Home</button>
+  <button class="btn-sec" onclick="history.back()">Back</button>
+</div>
+
 <div class="card">
   <h2 style="margin-top:0">250k Firefly CAN Test</h2>
   <p>Listen-only page showing the status of primary Firefly frames the bridge decodes. No TX possible on 250k bus.</p>
 </div>
 
-<div class="nav-row">
-  <button class="btn-sec" onclick="location.href='/'">Home</button>
-  <button class="btn-sec" onclick="location.href='/bridge'">Bridge UI</button>
-  <button class="btn-sec" onclick="location.href='/settings'">Settings</button>
-  <button class="btn-sec" onclick="location.href='/test-500k'">500k Test Page</button>
-</div>
-
-<div class="live-toggle" id="liveToggle">
-  <span><strong id="liveLabel">IDLE</strong> — Bridge TX</span>
-  <button id="liveBtn" class="btn-live" onclick="act('golive')">GO LIVE</button>
+<div class="live-toggle" id="liveToggle250k">
+  <span><strong id="liveLabel250k">IDLE</strong> — Bridge TX</span>
+  <button id="liveBtn250k" class="btn-live" onclick="toggleLive250k()">GO LIVE</button>
 </div>
 
 <div class="card">
   <h3>Primary Firefly Frame Status (250k TWAI Listen-Only)</h3>
   <div class="grid">
-    <div class="kv"><b>Heater Mode</b><span id="ffMode">-</span></div>
-    <div class="kv"><b>Mode Last Updated</b><span id="lastModeMs">never</span></div>
-    <div class="kv"><b>Setpoint</b><span id="ffSpF">-</span> °F</div>
-    <div class="kv"><b>Setpoint Last Updated</b><span id="lastSetpointMs">never</span></div>
-    <div class="kv"><b>Ambient Temp</b><span id="roomF">-</span> °F</div>
-    <div class="kv"><b>Ambient Last Updated</b><span id="lastRoomMs">never</span></div>
-    <div class="kv"><b>Last 250k Frame</b><span id="last250RxMs">never</span></div>
-    <div class="kv"><b>250k RX Count</b><span id="rx250">0</span></div>
+    <div class="kv"><b>Heater Mode</b><span id="ffMode250k">-</span></div>
+    <div class="kv"><b>Mode Last Updated</b><span id="lastModeMs250k">never</span></div>
+    <div class="kv"><b>Setpoint</b><span id="ffSpF250k">-</span> °F</div>
+    <div class="kv"><b>Setpoint Last Updated</b><span id="lastSetpointMs250k">never</span></div>
+    <div class="kv"><b>Ambient Temp</b><span id="roomF250k">-</span> °F</div>
+    <div class="kv"><b>Ambient Last Updated</b><span id="lastRoomMs250k">never</span></div>
+    <div class="kv"><b>Last 250k Frame</b><span id="last250RxMs250k">never</span></div>
+    <div class="kv"><b>250k RX Count</b><span id="rx250250k">0</span></div>
   </div>
   <p style="font-size:12px;color:#9ca3af">Mode values: OFF=heater off, COOL=cooling active (forces heater OFF), HEAT=heater heating, AUTO/FAN_ONLY/AUX_HEAT=heater OFF</p>
 </div>
 
 <div class="card">
   <h3>Recent 250k Firefly Frames (TWAI Listen-Only)</h3>
-  <pre id="recent250">Waiting for frames...</pre>
+  <pre id="recent250250k">Waiting for frames...</pre>
 </div>
 
 <script>
-async function act(cmd){
-  document.querySelectorAll('button').forEach(b=>{b.classList.add('sent');b.disabled=true});
-  const res = await fetch('/api/action?cmd='+encodeURIComponent(cmd), {method:'POST'});
-  const t = await res.text();
-  document.querySelectorAll('button.sent').forEach(b=>{b.classList.remove('sent');b.disabled=false});
-  refresh();
+let liveMode = false;
+
+function toggleLive250k(){
+  liveMode = !liveMode;
+  updateLiveToggle('liveToggle250k','liveLabel250k','liveBtn250k', liveMode);
 }
 
-function el(id){return document.getElementById(id);}
-
-function fmtMs(ms){
-  if(!ms || ms === 0) return 'never';
-  const s = Math.floor((Date.now() - ms) / 1000);
-  if(s < 60) return s + 's ago';
-  if(s < 3600) return Math.floor(s/60) + 'm ago';
-  return Math.floor(s/3600) + 'h ago';
+function updateLiveToggle(containerId, labelId, btnId, isLive){
+  const label = document.getElementById(labelId);
+  const btn = document.getElementById(btnId);
+  if(isLive){
+    label.textContent = 'LIVE BRIDGE';
+    label.className = 'badge live';
+    btn.textContent = 'STOP LIVE BRIDGE';
+    btn.className = 'btn-red';
+    btn.onclick = function(){ liveMode=false; updateLiveToggle(containerId,labelId,btnId,false); };
+  } else {
+    label.textContent = 'IDLE';
+    label.className = 'badge bad';
+    btn.textContent = 'GO LIVE';
+    btn.className = 'btn-live';
+    btn.onclick = function(){ liveMode=true; updateLiveToggle(containerId,labelId,btnId,true); };
+  }
 }
-
-async function refresh(){
-  try{
-    const r = await fetch('/api/status');
-    const s = await r.json();
-    const liveMode = s.liveMode === 'true';
-
-    const liveBtn = el('liveBtn');
-    const liveLabel = el('liveLabel');
-    if(liveMode){
-      liveLabel.textContent = 'LIVE BRIDGE';
-      liveLabel.className = 'badge live';
-      liveBtn.textContent = 'STOP LIVE BRIDGE';
-      liveBtn.className = 'btn-red';
-      liveBtn.onclick = function(){ act('pause'); };
-    } else {
-      liveLabel.textContent = 'IDLE';
-      liveLabel.className = 'badge bad';
-      liveBtn.textContent = 'GO LIVE';
-      liveBtn.className = 'btn-live';
-      liveBtn.onclick = function(){ act('golive'); };
-    }
-
-    el('ffMode').textContent = s.ffMode;
-    el('ffMode').className = 'badge ' + (s.ffMode === 'OFF' ? 'bad' : (s.ffMode === 'HEAT' ? 'ok' : 'warn'));
-    el('lastModeMs').textContent = fmtMs(s.lastModeMs);
-    el('ffSpF').textContent = s.ffSpF;
-    el('lastSetpointMs').textContent = fmtMs(s.lastSetpointMs);
-    el('roomF').textContent = s.roomFresh ? s.roomF : 'STALE';
-    el('roomF').className = 'badge ' + (s.roomFresh ? 'ok' : 'bad');
-    el('lastRoomMs').textContent = fmtMs(s.lastRoomMs);
-    el('last250RxMs').textContent = fmtMs(s.last250RxMs);
-    el('rx250').textContent = s.rx250;
-
-    el('recent250').textContent = s.frames.length ? s.frames.join('\n') : 'No 250k frames yet...';
-  } catch(e){}
-}
-setInterval(refresh, 1000);
-refresh();
 </script>
+
 </body>
 </html>
