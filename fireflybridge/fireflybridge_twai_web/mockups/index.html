@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Firefly -> Espar Bridge — Home</title>
+<style>
+  body{font-family:system-ui,-apple-system,sans-serif;background:#111827;color:#f3f4f6;margin:0;padding:16px;max-width:780px;margin-inline:auto}
+  .card{background:#1f2937;border:1px solid #374151;border-radius:10px;padding:16px;margin-bottom:16px}
+  .badge{display:inline-block;padding:4px 9px;border-radius:999px;font-size:12px;font-weight:700}
+  .ok{background:#065f46;color:#a7f3d0}.warn{background:#92400e;color:#fde68a}.live{background:#1d4ed8;color:#dbeafe}.bad{background:#7f1d1d;color:#fecaca}
+  button{border:0;border-radius:10px;padding:28px 40px;font-weight:900;cursor:pointer;font-size:20px;min-height:72px;min-width:200px;display:block;width:100%;margin:10px 0}
+  button:active{transform:scale(0.97)}
+  .btn-pri{background:#2563eb;color:#fff}.btn-sec{background:#374151;color:#f3f4f6}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+  .kv{background:#111827;padding:10px 12px;border-radius:8px;font-size:13px}
+  .kv b{display:block;color:#9ca3af;font-size:11px;text-transform:uppercase}
+  .status-row{background:#111827;border:1px solid #374151;border-radius:8px;padding:14px;margin:14px 0}
+  p{font-size:13px;color:#9ca3af;margin:8px 0}
+  a{color:#93c5fd;text-decoration:none}
+  a:hover{text-decoration:underline}
+</style>
+</head>
+<body>
+<div class="card">
+  <h2 style="margin-top:0">Firefly &rarr; Espar Bridge</h2>
+  <p>Choose a page below. Every page links back to this home screen.</p>
+</div>
+
+<div class="status-row" id="homeStatus">
+  <div class="grid">
+    <div class="kv"><b>Phase</b><span id="homePhase">-</span></div>
+    <div class="kv"><b>Bridge TX</b><span id="homeTx">-</span></div>
+    <div class="kv"><b>250k Firefly RX</b><span id="home250">-</span></div>
+    <div class="kv"><b>500k Heater RX / TX</b><span id="home500">-</span></div>
+    <div class="kv"><b>Errors</b><span id="homeErr">-</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Bridge Commissioning UI</h3>
+  <p>Main control page: test buttons, GO LIVE / STOP LIVE, telemetry, recent frames, commissioning steps.</p>
+  <button class="btn-pri" onclick="location.href='/bridge'">Open Bridge UI</button>
+</div>
+
+<div class="card">
+  <h3>500k Heater Test Page</h3>
+  <p>All 500k test buttons: Ping Heartbeat, Safe OFF Probe, Test OFF, Test Live HEAT, Listen 250k.</p>
+  <button class="btn-sec" onclick="location.href='/test-500k'">Open 500k Test Page</button>
+</div>
+
+<div class="card">
+  <h3>250k Firefly Test Page</h3>
+  <p>Listen-only page showing heater mode, ambient temp, setpoint, and recent 250k frames.</p>
+  <button class="btn-sec" onclick="location.href='/test-250k'">Open 250k Test Page</button>
+</div>
+
+<div class="card">
+  <h3>Access Point Settings</h3>
+  <p>Change Wi-Fi AP name (SSID) and password. Saved in ESP32 NVS and persists across reboots.</p>
+  <button class="btn-sec" onclick="location.href='/settings'">Open Settings</button>
+</div>
+
+<script>
+async function refresh(){
+  try{
+    const r = await fetch('/api/status');
+    const s = await r.json();
+    const p = s.phase;
+    document.getElementById('homePhase').textContent = (p === 6) ? 'LIVE BRIDGE' : ('Step ' + p);
+    document.getElementById('homePhase').className = 'badge ' + (p === 6 ? 'live' : 'warn');
+    document.getElementById('homeTx').textContent = s.liveMode ? 'LIVE' : 'IDLE';
+    document.getElementById('homeTx').className = 'badge ' + (s.liveMode ? 'live' : 'bad');
+    document.getElementById('home250').textContent = s.rx250 + ' (miss=' + s.twaiMiss + ' err=' + s.twaiErr + ')';
+    document.getElementById('home250').className = 'badge ' + (s.rx250 > 0 ? 'ok' : 'bad');
+    document.getElementById('home500').textContent = s.rx500 + ' / ' + s.tx500;
+    document.getElementById('home500').className = 'badge ' + (s.rx500 > 0 ? 'ok' : 'bad');
+    document.getElementById('homeErr').textContent = s.errTotal + (s.errRep > 1 ? ' (x' + s.errRep + ')' : '');
+  } catch(e){}
+}
+setInterval(refresh, 1000);
+refresh();
+</script>
+</body>
+</html>

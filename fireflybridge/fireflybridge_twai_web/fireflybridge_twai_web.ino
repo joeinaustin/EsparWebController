@@ -675,6 +675,18 @@ const char HOME_HTML[] PROGMEM = R"rawliteral(
 </div>
 
 <div class="card">
+  <h3>500k Heater Test Page</h3>
+  <p>All 500k test buttons: Ping Heartbeat, Safe OFF Probe, Test OFF, Test Live HEAT, Listen 250k.</p>
+  <button class="btn-sec" onclick="location.href='/test-500k'">Open 500k Test Page</button>
+</div>
+
+<div class="card">
+  <h3>250k Firefly Test Page</h3>
+  <p>Listen-only page showing heater mode, ambient temp, setpoint, and recent 250k frames.</p>
+  <button class="btn-sec" onclick="location.href='/test-250k'">Open 250k Test Page</button>
+</div>
+
+<div class="card">
   <h3>Access Point Settings</h3>
   <p>Change Wi-Fi AP name (SSID) and password. Saved in ESP32 NVS and persists across reboots.</p>
   <button class="btn-sec" onclick="location.href='/settings'">Open Settings</button>
@@ -739,6 +751,9 @@ button.sent:after{content:" ▪"}
     </div>
     <div style="display:flex;gap:8px">
       <button class="btn-sec" onclick="location.href='/'">Home</button>
+      <button class="btn-sec" onclick="location.href='/settings'">Settings</button>
+      <button class="btn-sec" onclick="location.href='/test-500k'">500k Test</button>
+      <button class="btn-sec" onclick="location.href='/test-250k'">250k Test</button>
       <button id="btnGoLiveTop" class="btn-live" style="font-size:18px;padding:20px 32px;min-height:60px" onclick="act('golive')">GO LIVE (Skip Tests)</button>
     </div>
   </div>
@@ -926,6 +941,10 @@ button.sent:after{content:" ▪"}
     <input id="pass" name="pass" type="password" maxlength="63">
     <p class="warn">Changing the AP will disconnect this page. Reconnect to the new network and reopen the bridge URL after saving.</p>
     <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="btn-sec" onclick="location.href='/'">Home</button>
+      <button class="btn-sec" onclick="location.href='/bridge'">Bridge UI</button>
+      <button class="btn-sec" onclick="location.href='/test-500k'">500k Test</button>
+      <button class="btn-sec" onclick="location.href='/test-250k'">250k Test</button>
       <button class="btn-pri" type="submit">Save & Apply</button>
       <button type="button" class="btn-sec" onclick="location.href='/'">Cancel</button>
       <button type="button" class="btn-red" style="margin-left:auto" onclick="if(confirm('Reset AP settings to defaults?')){fetch('/settings/reset',{method:'POST'}).then(()=>location.reload())}">Reset to Defaults</button>

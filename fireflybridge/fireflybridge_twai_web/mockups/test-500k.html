@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>500k Heater CAN Test — Firefly -> Espar Bridge</title>
+<style>
+  body{font-family:system-ui,-apple-system,sans-serif;background:#111827;color:#f3f4f6;margin:0;padding:16px;max-width:780px;margin-inline:auto}
+  .card{background:#1f2937;border:1px solid #374151;border-radius:10px;padding:16px;margin-bottom:16px}
+  .badge{display:inline-block;padding:4px 9px;border-radius:999px;font-size:12px;font-weight:700}
+  .ok{background:#065f46;color:#a7f3d0}.warn{background:#92400e;color:#fde68a}.live{background:#1d4ed8;color:#dbeafe}.bad{background:#7f1d1d;color:#fecaca}
+  button{border:0;border-radius:10px;padding:24px 36px;font-weight:900;cursor:pointer;font-size:19px;min-height:64px;min-width:140px;display:block;width:100%;margin:10px 0}
+  button:active{transform:scale(0.97)}
+  button.sent{background:#6b7280!important;color:#e5e7eb!important;opacity:1;pointer-events:none}
+  button.sent:after{content:" ▪"}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  .btn-pri{background:#2563eb;color:#fff}.btn-sec{background:#374151;color:#f3f4f6}
+  .btn-warn{background:#d97706;color:#fff}.btn-red{background:#dc2626;color:#fff}
+  .btn-live{background:#16a34a;color:#fff}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+  .kv{background:#111827;padding:10px 12px;border-radius:8px;font-size:13px}
+  .kv b{display:block;color:#9ca3af;font-size:11px;text-transform:uppercase}
+  pre{background:#111827;padding:10px;border-radius:8px;overflow:auto;font-size:12px;margin:8px 0 0}
+  h2{margin:0 0 8px;font-size:17px}
+  h3{margin:0 0 8px;font-size:15px;color:#9ca3af}
+  p{font-size:13px;color:#d1d5db;margin:8px 0}
+  .nav-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+  .result{padding:8px 12px;border-radius:8px;margin:10px 0;font-size:13px}
+  .result.ok{background:#065f46;color:#a7f3d0}
+  .result.bad{background:#7f1d1d;color:#fecaca}
+  .result.none{background:#374151;color:#9ca3af}
+  .live-toggle{background:#1f2937;border:1px solid #374151;border-radius:8px;padding:12px;margin-bottom:16px;display:flex;gap:8px;align-items:center;justify-content:space-between}
+</style>
+</head>
+<body>
+<div class="card">
+  <h2 style="margin-top:0">500k Heater CAN Test</h2>
+  <p>Test buttons send a single frame on the 500k MCP2515 bus. Disabled when LIVE BRIDGE is active.</p>
+</div>
+
+<div class="nav-row">
+  <button class="btn-sec" onclick="location.href='/'">Home</button>
+  <button class="btn-sec" onclick="location.href='/bridge'">Bridge UI</button>
+  <button class="btn-sec" onclick="location.href='/settings'">Settings</button>
+  <button class="btn-sec" onclick="location.href='/test-250k'">250k Test Page</button>
+</div>
+
+<div class="live-toggle" id="liveToggle">
+  <span><strong id="liveLabel">IDLE</strong> — Bridge TX</span>
+  <button id="liveBtn" class="btn-live" onclick="act('golive')">GO LIVE</button>
+</div>
+
+<div class="card">
+  <h3>Last Test Result</h3>
+  <div id="testResult" class="result none">No test run yet.</div>
+</div>
+
+<div class="card">
+  <h3>Test Buttons (500k CAN)</h3>
+  <p id="testButtonsDesc" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
+  <div id="testControls" style="display:flex;flex-wrap:wrap;gap:12px"></div>
+</div>
+
+<div class="card">
+  <h3>Sent Test / Control Frames (500k MCP2515)</h3>
+  <pre id="txFrames">No frames sent yet...</pre>
+</div>
+
+<script>
+async function act(cmd){
+  document.querySelectorAll('button').forEach(b=>{b.classList.add('sent');b.disabled=true});
+  const res = await fetch('/api/action?cmd='+encodeURIComponent(cmd), {method:'POST'});
+  const t = await res.text();
+  document.querySelectorAll('button.sent').forEach(b=>{b.classList.remove('sent');b.disabled=false});
+  refresh();
+}
+
+function el(id){return document.getElementById(id);}
+
+async function refresh(){
+  try{
+    const r = await fetch('/api/status');
+    const s = await r.json();
+    const liveMode = s.liveMode === 'true';
+
+    const liveBtn = el('liveBtn');
+    const liveLabel = el('liveLabel');
+    if(liveMode){
+      liveLabel.textContent = 'LIVE BRIDGE';
+      liveLabel.className = 'badge live';
+      liveBtn.textContent = 'STOP LIVE BRIDGE';
+      liveBtn.className = 'btn-red';
+      liveBtn.onclick = function(){ act('pause'); };
+    } else {
+      liveLabel.textContent = 'IDLE';
+      liveLabel.className = 'badge bad';
+      liveBtn.textContent = 'GO LIVE';
+      liveBtn.className = 'btn-live';
+      liveBtn.onclick = function(){ act('golive'); };
+    }
+
+    const resDiv = el('testResult');
+    if(s.lastTestMs > 0){
+      const ok = s.lastTestOk === 'true';
+      resDiv.className = 'result ' + (ok ? 'ok' : 'bad');
+      resDiv.textContent = s.lastTestCmd + ' — ' + (ok ? 'OK (frame queued)' : 'FAILED (blocked or not accepted)');
+    } else {
+      resDiv.className = 'result none';
+      resDiv.textContent = 'No test run yet.';
+    }
+
+    const disabled = liveMode ? 'disabled' : '';
+    const disabledTip = liveMode ? ' (bridge is live — tests disabled)' : '';
+    el('testButtonsDesc').textContent = liveMode
+      ? 'LIVE BRIDGE is active. Test buttons are disabled.'
+      : 'Bridge is IDLE. Test buttons are enabled.';
+
+    let testBtns = '';
+    testBtns += `<button class="btn-pri" ${disabled} onclick="act('hb500')">Ping 1x 0x60D Heartbeat (500k CAN)${disabledTip}</button>`;
+    testBtns += `<button class="btn-sec" ${disabled} onclick="act('wake500')">Send 1x Safe OFF Probe (500k CAN)${disabledTip}</button>`;
+    testBtns += `<button class="btn-warn" ${disabled} onclick="act('test_off')">Test OFF — Cancels All Tests${disabledTip}</button>`;
+    testBtns += `<button class="btn-red" ${disabled} onclick="act('test_heat')">Test Live HEAT (${s.ffSpF} F) (500k CAN)${disabledTip}</button>`;
+    testBtns += `<button class="btn-sec" ${disabled} onclick="act('listen250k')">Listen 250k (TWAI CAN - RX Only)${disabledTip}</button>`;
+    el('testControls').innerHTML = testBtns;
+
+    el('txFrames').textContent = s.txFrames.length ? s.txFrames.join('\n') : 'No frames sent yet...';
+  } catch(e){}
+}
+setInterval(refresh, 1000);
+refresh();
+</script>
+</body>
+</html>
