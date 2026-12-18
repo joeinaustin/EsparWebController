@@ -992,3 +992,43 @@ See `fireflybridge/HANDOFF_FIREFLY_TWAI.md` and
   password), default AP password changed to `abcdefgh`, serial error rate
   limiting (dedup counters + `errTotal`/`errRep` in `/api/status`), and all
   bridge commissioning logic carried forward. Not yet flashed or hardware-tested.
+
+## In-progress Firefly bridge serial/UI work (DO NOT FLASH AS-IS)
+
+Work was in progress on `fireflybridge_twai_web/fireflybridge_twai_web.ino`
+when the session moved computers. **That in-progress version was reverted; the
+committed file is the last known-good (previous 2026-12-17) version.** The
+attempted changes, which did not compile cleanly and are NOT pushed, were:
+
+1. **Serial command interface** (planned, not merged): newline commands on the
+   USB serial port mapping to web actions — `HELP`, `STATUS`, `GO LIVE`/
+   `GOLIVE`, `PAUSE`/`STOP`, `HB500`, `WAKE500`, `TEST OFF`, `TEST HEAT [F]`,
+   `TEST COOL ON/OFF`, `LISTEN250K`, `NEXT`, `PREV`, `DUMP`, `SIM COOL ON/OFF`.
+2. **Per-bus last-packet tracking** (planned, not merged): `g_500kLastTxMs`,
+   `g_250kLastTxMs`, plus last Firefly command (`0x1FFE2`) and last heater
+   command (`0x54`) capture, to drive a `/bridge` status page.
+3. **`/bridge` English status page** (planned, not merged): plain-language
+   heater state, last Firefly command decoded, last command sent to the heater,
+   and what the bridge is waiting for (rate limit, setpoint settle, OFF dwell,
+   staleness failsafes). A `Status` button was to link to it.
+4. **Phase-change logging** (planned, not merged): log `GO LIVE`/`PAUSED` with
+   source (web vs serial) and timestamp to diagnose the observed auto-pause
+   during a GO LIVE test.
+
+**Build breakage encountered:** edits around the anonymous `namespace { ... }`
+block and a duplicated `handleActionWeb` body caused ambiguous/overloaded
+errors and orphaned function bodies. The fix path is to re-apply the changes
+carefully inside the single anonymous namespace (lines ~41–1588) and ensure
+`handleActionWeb`, `handleAction(cmd, source)`, and `handleBridgeStatus` are
+all declared/defined exactly once, with `handleBridgeStatus` computing its own
+`twaiMiss`/`twaiErr` (they are locals in `handleStatus`, not globals). A
+separate `fireflybridge/fireflybridge_twai_web/platformio.ini` was added so the
+sketch builds standalone (`build_src_filter = +<*> -<tests/>`, env
+`esp32c3_fireflybridge_twai_web`); it is not yet verified to build.
+
+**Known live issue from the last flashed build:** during a GO LIVE test the
+bridge exited LIVE by itself and returned to passive listen (serial showed
+`[UI] Paused. Returned to passive listen (zero TX).`). Cause not yet
+determined; the phase-change logging above is meant to capture it next time.
+Also observed: 500k RX stayed at 0 while 250k RX increased, and one
+`MCP2515 error flags 0x40` (RX0 overflow).
