@@ -69,13 +69,25 @@ Transmission stops when:
 - **Test Controls card** (always visible below telemetry): buttons for Ping Heartbeat, Send Safe OFF Probe, Test OFF, Test Live HEAT. All buttons are always enabled — click any to send a single frame immediately.
 - Status badge shows "LIVE BRIDGE" or "IDLE" in the top bar.
 
-### Web UI Layout (top to bottom)
-1. **Sticky top bar** — Phase badge, 250k/500k RX counts, GO LIVE / STOP LIVE toggle, Settings link
-2. **Live Telemetry card** — 250k Firefly RX, 500k Heater RX/TX, Firefly command, ambient temp, heater core state, settle/cool status
-3. **Test Controls card** — Always-visible test buttons (always enabled, no gating)
-4. **Commissioning Step card** — Current step title and description (informational only)
-5. **Recent 250k Firefly Frames card** — TWAI listen-only frames decoded with DGN
-6. **Sent Test / Control Frames card** — TX frames sent via MCP2515 (heartbeats, OFF, HEAT probes)
+### Web UI Layout
+All pages link back to Home (`/`). No page is orphaned.
+
+1. **Home (`/`)** — Landing page with single-row overall status (Phase, Bridge TX,
+   250k RX, 500k RX/TX, Errors) and large buttons to open Bridge UI or Settings.
+2. **Bridge UI (`/bridge`)** — Main control page:
+   - Sticky top bar — Phase badge, 250k/500k RX counts, GO LIVE / STOP LIVE
+     toggle, Home link, Settings link
+   - Live Telemetry card — 250k Firefly RX, 500k Heater RX/TX, Firefly command,
+     ambient temp, heater core state, settle/cool status
+   - Test Controls card — Always-visible test buttons (always enabled, no gating)
+   - Commissioning Step card — Current step title and description (informational only)
+   - Recent 250k Firefly Frames card — TWAI listen-only frames decoded with DGN
+   - Sent Test / Control Frames card — TX frames sent via MCP2515 (heartbeats, OFF, HEAT probes)
+   - Status badge shows "LIVE BRIDGE" or "IDLE" in the top bar.
+3. **Settings (`/settings`)** — Change Wi-Fi AP name (SSID) and password.
+   Saved in ESP32 NVS (`Preferences`) so they persist across reboots.
+   Home link at top. Changing AP disconnects the page; reconnect to the new SSID
+   and reload.
 
 ### Verified `heater_control_core.h` Interface Notes
 - `sendHeartbeat()` exists in `heater_control_core.h` and sends `0x60D` (`8` zero bytes). `serviceControl()` only sends automatically when `g_liveMode` is true (GO LIVE active).

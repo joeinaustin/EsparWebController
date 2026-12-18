@@ -855,25 +855,40 @@ Transmission stops when:
   5. Listen 250k (TWAI CAN - RX Only) — `act('listen250k')`
 - Status badge shows "LIVE BRIDGE" or "IDLE" in the top bar.
 
-### Web UI Layout (top to bottom)
-1. **Sticky top bar** — Phase badge, 250k/500k RX counts, GO LIVE / STOP LIVE
-   toggle, Settings link
-2. **Live Telemetry card** — 250k Firefly RX, 500k Heater RX/TX, Firefly command,
-   ambient temp, heater core state, settle/cool status
-3. **Test Controls card** — Always-visible test buttons (always enabled, no gating)
-4. **Commissioning Step card** — Current step title and description
-5. **Recent 250k Firefly Frames card** — TWAI listen-only frames decoded with DGN
-6. **Sent Test / Control Frames card** — TX frames sent via MCP2515
+### Web UI Layout
+All pages link back to Home (`/`). No page is orphaned.
+
+1. **Home (`/`)** — Landing page with single-row overall status (Phase, Bridge TX,
+   250k RX, 500k RX/TX, Errors) and large buttons to open Bridge UI or Settings.
+2. **Bridge UI (`/bridge`)** — Main control page:
+   - Sticky top bar — Phase badge, 250k/500k RX counts, GO LIVE / STOP LIVE
+     toggle, Home link, Settings link
+   - Live Telemetry card — 250k Firefly RX, 500k Heater RX/TX, Firefly command,
+     ambient temp, heater core state, settle/cool status
+   - Test Controls card — Always-visible test buttons (always enabled, no gating):
+     1. Ping 1x 0x60D Heartbeat (500k CAN) — `act('hb500')`
+     2. Send 1x Safe OFF Probe (500k CAN) — `act('wake500')`
+     3. Test OFF — Cancels All Tests — `act('test_off')`
+     4. Test Live HEAT (N F) (500k CAN) — `act('test_heat')`
+     5. Listen 250k (TWAI CAN - RX Only) — `act('listen250k')`
+   - Commissioning Step card — Current step title and description
+   - Recent 250k Firefly Frames card — TWAI listen-only frames decoded with DGN
+   - Sent Test / Control Frames card — TX frames sent via MCP2515
+   - Status badge shows "LIVE BRIDGE" or "IDLE" in the top bar.
+3. **Settings (`/settings`)** — Change Wi-Fi AP name (SSID) and password.
+   Saved in ESP32 NVS and persists across reboots. Home link at top.
 
 ### API Endpoints
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/` | GET | Main commissioning UI (INDEX_HTML) |
+| `/` | GET | Home landing page (HOME_HTML) |
+| `/bridge` | GET | Bridge commissioning UI (BRIDGE_HTML) |
 | `/api/status` | GET | JSON telemetry (phase, counts, frames, errors, liveMode) |
-| `/api/settings` | GET | AP SSID/password JSON (`/api/settings`) |
-| `/settings` | GET | Settings page HTML (`/settings`) |
+| `/api/settings` | GET | AP SSID/password JSON |
+| `/settings` | GET | Settings page HTML (SETTINGS_HTML) |
 | `/settings/save` | POST | Save AP SSID/password to NVS |
 | `/settings/reset` | POST | Reset AP settings to compile-time defaults |
+| `/api/action` | POST | `?cmd=golive|pause|hb500|wake500|test_off|test_heat|test_cool_on|test_cool_off|listen250k|next|prev` |
 | `/api/action` | POST | `?cmd=golive|pause|hb500|wake500|test_off|test_heat|test_cool_on|test_cool_off|listen250k|next|prev` |
 
 ### Settings Page (NVS-persisted AP)

@@ -167,16 +167,23 @@ requires `g_liveMode` AND `can_ready`.
 | 500k Heater | MCP2515 (SPI) | 10 | CS | `HEATER_CAN_CS_PIN` / `CAN_CS_PIN` |
 | 500k Heater | MCP2515 (SPI) | 1 | INT | `HEATER_CAN_INT_PIN` (`INPUT_PULLUP`) |
 
-### Web UI Layout (top to bottom)
+### Web UI Layout
 
-1. **Sticky top bar** — Phase badge, 250k/500k RX counts, GO LIVE / STOP LIVE
-   toggle, Settings link
-2. **Live Telemetry card** — 250k Firefly RX, 500k Heater RX/TX, Firefly command,
-   ambient temp, heater core state, settle/cool status
-3. **Test Controls card** — Always-visible test buttons (always enabled, no gating)
-4. **Commissioning Step card** — Current step title and description
-5. **Recent 250k Firefly Frames card** — TWAI listen-only frames decoded with DGN
-6. **Sent Test / Control Frames card** — TX frames sent via MCP2515
+All pages link back to Home (`/`). No page is orphaned.
+
+1. **Home (`/`)** — Landing page with single-row overall status (Phase, Bridge TX,
+   250k RX, 500k RX/TX, Errors) and large buttons to open Bridge UI or Settings.
+2. **Bridge UI (`/bridge`)** — Main control page:
+   - Sticky top bar — Phase badge, 250k/500k RX counts, GO LIVE / STOP LIVE
+     toggle, Home link, Settings link
+   - Live Telemetry card — 250k Firefly RX, 500k Heater RX/TX, Firefly command,
+     ambient temp, heater core state, settle/cool status
+   - Test Controls card — Always-visible test buttons (always enabled, no gating)
+   - Commissioning Step card — Current step title and description
+   - Recent 250k Firefly Frames card — TWAI listen-only frames decoded with DGN
+   - Sent Test / Control Frames card — TX frames sent via MCP2515
+3. **Settings (`/settings`)** — Change Wi-Fi AP name (SSID) and password.
+   Saved in ESP32 NVS and persists across reboots.
 
 
 ## Hardware

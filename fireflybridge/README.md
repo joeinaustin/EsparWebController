@@ -43,9 +43,16 @@ requires `g_liveMode` AND `can_ready`.
 
 ## SoftAP Web Commissioning UI
 
+All pages link back to Home (`/`). No page is orphaned.
+
+- **Home (`/`)** — Landing page with single-row overall status (Phase, Bridge TX,
+  250k RX, 500k RX/TX, Errors) and large buttons to open Bridge UI or Settings.
+- **Bridge UI (`/bridge`)** — Main control page with test buttons, GO LIVE /
+  STOP LIVE, telemetry, recent frames, commissioning steps.
+- **Settings (`/settings`)** — Change Wi-Fi AP name (SSID) and password
+  (saved in ESP32 NVS via `Preferences`). Home link at top.
+
 - **SoftAP:** `EsparFireflyBridge` / `abcdefgh` at `http://192.168.4.1/`
-- **Settings page:** `http://192.168.4.1/settings` to change AP SSID/password
-  (saved in ESP32 NVS via `Preferences`)
 - **Serial error rate limiting:** duplicate error messages are deduplicated;
   counts exposed in `/api/status` (`errTotal`, `errRep`)
 - **Status log throttling:** prints every 5s when CAN active, once per minute
@@ -63,7 +70,8 @@ mode and the decoder maps Firefly thermostat commands to heater commands.
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/` | GET | Main commissioning UI |
+| `/` | GET | Home landing page |
+| `/bridge` | GET | Bridge commissioning UI |
 | `/api/status` | GET | JSON telemetry (phase, counts, frames, errors, liveMode) |
 | `/api/settings` | GET | AP SSID/password JSON |
 | `/settings` | GET | Settings page HTML |

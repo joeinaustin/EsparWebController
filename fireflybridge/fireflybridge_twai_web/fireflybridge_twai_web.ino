@@ -617,13 +617,83 @@ void serviceCommissioningAndBridge(uint32_t now) {
 // ============================================================================
 // Web UI & REST API
 // ============================================================================
-const char INDEX_HTML[] PROGMEM = R"rawliteral(
+const char HOME_HTML[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Firefly -> Espar Bridge</title>
+<title>Firefly -> Espar Bridge — Home</title>
+<style>
+  body{font-family:system-ui,-apple-system,sans-serif;background:#111827;color:#f3f4f6;margin:0;padding:16px;max-width:780px;margin-inline:auto}
+  .card{background:#1f2937;border:1px solid #374151;border-radius:10px;padding:16px;margin-bottom:16px}
+  .badge{display:inline-block;padding:4px 9px;border-radius:999px;font-size:12px;font-weight:700}
+  .ok{background:#065f46;color:#a7f3d0}.warn{background:#92400e;color:#fde68a}.live{background:#1d4ed8;color:#dbeafe}.bad{background:#7f1d1d;color:#fecaca}
+  button{border:0;border-radius:10px;padding:28px 40px;font-weight:900;cursor:pointer;font-size:20px;min-height:72px;min-width:200px;display:block;width:100%;margin:10px 0}
+  button:active{transform:scale(0.97)}
+  .btn-pri{background:#2563eb;color:#fff}.btn-sec{background:#374151;color:#f3f4f6}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+  .kv{background:#111827;padding:10px 12px;border-radius:8px;font-size:13px}
+  .kv b{display:block;color:#9ca3af;font-size:11px;text-transform:uppercase}
+  .status-row{background:#111827;border:1px solid #374151;border-radius:8px;padding:14px;margin:14px 0}
+  p{font-size:13px;color:#9ca3af;margin:8px 0}
+  a{color:#93c5fd;text-decoration:none}
+  a:hover{text-decoration:underline}
+</style>
+</head>
+<body>
+<div class="card">
+  <h2 style="margin-top:0">Firefly &rarr; Espar Bridge</h2>
+  <p>Choose a page below. Every page links back to this home screen.</p>
+</div>
+
+<div class="status-row" id="homeStatus">
+  <div class="grid">
+    <div class="kv"><b>Phase</b><span id="homePhase">-</span></div>
+    <div class="kv"><b>Bridge TX</b><span id="homeTx">-</span></div>
+    <div class="kv"><b>250k Firefly RX</b><span id="home250">-</span></div>
+    <div class="kv"><b>500k Heater RX / TX</b><span id="home500">-</span></div>
+    <div class="kv"><b>Errors</b><span id="homeErr">-</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Bridge Commissioning UI</h3>
+  <p>Main control page: test buttons, GO LIVE / STOP LIVE, telemetry, recent frames, commissioning steps.</p>
+  <button class="btn-pri" onclick="location.href='/bridge'">Open Bridge UI</button>
+</div>
+
+<div class="card">
+  <h3>Access Point Settings</h3>
+  <p>Change Wi-Fi AP name (SSID) and password. Saved in ESP32 NVS and persists across reboots.</p>
+  <button class="btn-sec" onclick="location.href='/settings'">Open Settings</button>
+</div>
+
+<script>
+async function refresh(){
+  try{
+    const r = await fetch('/api/status');
+    const s = await r.json();
+    const p = s.phase;
+    document.getElementById('homePhase').textContent = (p === 6) ? 'LIVE BRIDGE' : ('Step ' + p);
+    document.getElementById('homePhase').className = 'badge ' + (p === 6 ? 'live' : 'warn');
+    document.getElementById('homeTx').textContent = s.liveMode ? 'LIVE' : 'IDLE';
+    document.getElementById('homeTx').className = 'badge ' + (s.liveMode ? 'live' : 'bad');
+    document.getElementById('home250').textContent = s.rx250 + ' (miss=' + s.twaiMiss + ' err=' + s.twaiErr + ')';
+    document.getElementById('home250').className = 'badge ' + (s.rx250 > 0 ? 'ok' : 'bad');
+    document.getElementById('home500').textContent = s.rx500 + ' / ' + s.tx500;
+    document.getElementById('home500').className = 'badge ' + (s.rx500 > 0 ? 'ok' : 'bad');
+    document.getElementById('homeErr').textContent = s.errTotal + (s.errRep > 1 ? ' (x' + s.errRep + ')' : '');
+  } catch(e){}
+}
+setInterval(refresh, 1000);
+refresh();
+</script>
+</body>
+</html>
+)rawliteral";
+
+const char BRIDGE_HTML[] PROGMEM = R"rawliteral(
 <style>
   body{font-family:system-ui,-apple-system,sans-serif;background:#111827;color:#f3f4f6;margin:0;padding:12px;max-width:780px;margin-inline:auto}
   .sticky{position:sticky;top:0;background:#1f2937;border:1px solid #374151;border-radius:10px;padding:12px;margin-bottom:12px;z-index:10}
@@ -657,6 +727,7 @@ button.sent:after{content:" ▪"}
       <span id="b500Badge" class="badge warn">500k: 0</span>
     </div>
     <div style="display:flex;gap:8px">
+      <button class="btn-sec" onclick="location.href='/'">Home</button>
       <button id="btnGoLiveTop" class="btn-live" style="font-size:18px;padding:20px 32px;min-height:60px" onclick="act('golive')">GO LIVE (Skip Tests)</button>
       <button class="btn-sec" style="font-size:18px;padding:20px 32px;min-height:60px" onclick="location.href='/settings'">Settings</button>
     </div>
@@ -858,7 +929,12 @@ load();
 
 void handleRoot() {
   server.sendHeader("Cache-Control", "no-store");
-  server.send_P(200, "text/html; charset=utf-8", INDEX_HTML);
+  server.send_P(200, "text/html; charset=utf-8", HOME_HTML);
+}
+
+void handleBridge() {
+  server.sendHeader("Cache-Control", "no-store");
+  server.send_P(200, "text/html; charset=utf-8", BRIDGE_HTML);
 }
 
 void handleSettings() {
@@ -1271,6 +1347,7 @@ void setup() {
   applyApSettings();
 
   server.on("/", HTTP_GET, handleRoot);
+  server.on("/bridge", HTTP_GET, handleBridge);
   server.on("/api/status", HTTP_GET, handleStatus);
   server.on("/api/settings", HTTP_GET, handleSettings);
   server.on("/settings", HTTP_GET, handleSettingsPage);
