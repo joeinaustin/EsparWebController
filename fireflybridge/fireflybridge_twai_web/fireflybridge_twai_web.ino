@@ -33,6 +33,7 @@ bool useIntakeDiagnostic();
 bool persistHeaterSetpoint(uint16_t temperature);
 void addError(const char* message);
 void rememberFrame(const can_frame& frame, bool tx);
+void noteTxFailed();
 uint8_t readRegister(uint8_t address);
 void modifyRegister(uint8_t address, uint8_t mask, uint8_t value);
 
@@ -187,6 +188,10 @@ static constexpr uint8_t RECENT_TX_SLOTS = 6;
 RecentFrame g_recentTx[RECENT_TX_SLOTS];
 uint8_t g_recentTxHead = 0;
 
+static constexpr uint8_t RECENT_RX_SLOTS = 6;
+RecentFrame g_recentRx[RECENT_RX_SLOTS];
+uint8_t g_recentRxHead = 0;
+
 uint32_t g_500kRxCount = 0;
 uint32_t g_500kTxCount = 0;
 uint32_t g_500kLastRxMs = 0;
@@ -226,6 +231,7 @@ uint32_t g_lastStatusLogMs = 0;
 char g_lastErrText[96] = "";
 uint32_t g_lastErrRepeatCount = 0;
 uint32_t g_totalErrorCount = 0;
+uint32_t g_txFailedCount = 0;
 
 // Last test result tracking (for test page success/fail indicator)
 char g_lastTestCmd[32] = "";
@@ -734,7 +740,6 @@ button.sent:after{content:" ▪"}
     <div style="display:flex;gap:8px">
       <button class="btn-sec" onclick="location.href='/'">Home</button>
       <button id="btnGoLiveTop" class="btn-live" style="font-size:18px;padding:20px 32px;min-height:60px" onclick="act('golive')">GO LIVE (Skip Tests)</button>
-      <button class="btn-sec" style="font-size:18px;padding:20px 32px;min-height:60px" onclick="location.href='/settings'">Settings</button>
     </div>
   </div>
   <div id="msgLine" style="margin-top:8px;font-size:13px;color:#d1d5db"></div>
@@ -770,7 +775,7 @@ button.sent:after{content:" ▪"}
 </div>
 
 <div class="card">
-  <h2>Sent Test / Control Frames (500k MCP2515)</h2>
+  <h2>Recent TX / RX Frames (500k MCP2515)</h2>
   <pre id="txFrames">No frames sent yet...</pre>
 </div>
 
@@ -856,7 +861,27 @@ async function refresh(){
       : 'IDLE. Click a test button to send a single frame on its CAN bus, or GO LIVE for continuous bridging.';
 
     el('recent250').textContent = s.frames.length ? s.frames.join('\n') : 'No 250k frames yet...';
-    el('txFrames').textContent = s.txFrames.length ? s.txFrames.join('\n') : 'No frames sent yet...';
+    const txLines = s.txFrames.length ? s.txFrames : [];
+    const rxLines = s.rxFrames.length ? s.rxFrames : [];
+    const allLines = [...txLines, ...rxLines];
+    let html = '';
+    if (allLines.length === 0) {
+      html = 'No frames yet...';
+    } else {
+      if (s.txFailed > 0) {
+        html += '<span style="color:#fecaca">FAILED TX: ' + s.txFailed + '</span>\n';
+      }
+      allLines.forEach(function(line){
+        if (line.startsWith('TX')) {
+          html += '<span style="color:#a7f3d0">' + line + '</span>\n';
+        } else if (line.startsWith('RX')) {
+          html += '<span style="color:#93c5fd">' + line + '</span>\n';
+        } else {
+          html += line + '\n';
+        }
+      });
+    }
+    el('txFrames').innerHTML = html;
   } catch(e){}
 }
 
@@ -1342,9 +1367,31 @@ void handleStatus() {
   }
   snprintf(txFramesJson + pos, sizeof(txFramesJson) - pos, "]");
 
-  char json[1600];
+  char rxFramesJson[700];
+  pos = 0;
+  pos += snprintf(rxFramesJson + pos, sizeof(rxFramesJson) - pos, "[");
+  first = true;
+  for (uint8_t i = 0; i < RECENT_RX_SLOTS; ++i) {
+    uint8_t idx = (g_recentRxHead + i) % RECENT_RX_SLOTS;
+    const RecentFrame& rf = g_recentRx[idx];
+    if (rf.id == 0) continue;
+    char hexBytes[24];
+    size_t hp = 0;
+    for (uint8_t b = 0; b < rf.dlc && b < 8; ++b) {
+      hp += snprintf(hexBytes + hp, sizeof(hexBytes) - hp, "%02X%s", rf.data[b], (b + 1 < rf.dlc) ? " " : "");
+    }
+    pos += snprintf(rxFramesJson + pos, sizeof(rxFramesJson) - pos,
+                    "%s\"RX %08lX: %s\"",
+                    first ? "" : ",",
+                    static_cast<unsigned long>(rf.id),
+                    hexBytes);
+    first = false;
+  }
+  snprintf(rxFramesJson + pos, sizeof(rxFramesJson) - pos, "]");
+
+  char json[1800];
    snprintf(json, sizeof(json),
-            "{\"phase\":%u,\"bussesOk\":%s,\"rx250\":%lu,\"rx500\":%lu,\"tx500\":%lu,"
+            "{\"phase\":%u,\"bussesOk\":%s,\"rx250\":%lu,\"rx500\":%lu,\"tx500\":%lu,\"txFailed\":%lu,"
             "\"last500\":\"%03lX\",\"twaiMiss\":%lu,\"twaiErr\":%lu,"
             "\"ffMode\":\"%s\",\"ffSpF\":%u,\"roomFresh\":%s,\"roomF\":%.1f,"
             "\"corePhase\":\"%s\",\"heaterMode\":\"%s\",\"heaterSpF\":%u,"
@@ -1352,12 +1399,13 @@ void handleStatus() {
             "\"errTotal\":%lu,\"errRep\":%lu,\"liveMode\":%s,"
             "\"lastTestCmd\":\"%s\",\"lastTestOk\":%s,\"lastTestMs\":%lu,"
             "\"lastModeMs\":%lu,\"lastSetpointMs\":%lu,\"lastRoomMs\":%lu,\"last250RxMs\":%lu,"
-            "\"settleRemS\":%lu,\"cool\":%s,\"coolSim\":%s,\"msg\":\"%s\",\"frames\":%s,\"txFrames\":%s}",
+            "\"settleRemS\":%lu,\"cool\":%s,\"coolSim\":%s,\"msg\":\"%s\",\"frames\":%s,\"txFrames\":%s,\"rxFrames\":%s}",
             static_cast<unsigned>(g_phase),
             g_bussesConfirmed ? "true" : "false",
             static_cast<unsigned long>(g_250kRxCount),
             static_cast<unsigned long>(g_500kRxCount),
             static_cast<unsigned long>(g_500kTxCount),
+            static_cast<unsigned long>(g_txFailedCount),
             static_cast<unsigned long>(g_500kLastId),
             static_cast<unsigned long>(twaiMiss),
             static_cast<unsigned long>(twaiErr),
@@ -1385,7 +1433,8 @@ void handleStatus() {
            g_simCoolingTest ? "true" : "false",
            g_lastActionMsg,
            framesJson,
-           txFramesJson);
+           txFramesJson,
+           rxFramesJson);
 
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", json);
@@ -1643,6 +1692,26 @@ void recordRecentTx(uint32_t canId, uint8_t dlc, const uint8_t* data, uint32_t n
   g_recentTxHead = (g_recentTxHead + 1) % RECENT_TX_SLOTS;
 }
 
+void recordRecentRx(uint32_t canId, uint8_t dlc, const uint8_t* data, uint32_t now) {
+  for (uint8_t i = 0; i < RECENT_RX_SLOTS; ++i) {
+    if (g_recentRx[i].id == canId) {
+      g_recentRx[i].dlc = dlc;
+      g_recentRx[i].ms = now;
+      memcpy(g_recentRx[i].data, data, dlc <= 8 ? dlc : 8);
+      return;
+    }
+  }
+  g_recentRx[g_recentRxHead].id = canId;
+  g_recentRx[g_recentRxHead].dlc = dlc;
+  g_recentRx[g_recentRxHead].ms = now;
+  memcpy(g_recentRx[g_recentRxHead].data, data, dlc <= 8 ? dlc : 8);
+  g_recentRxHead = (g_recentRxHead + 1) % RECENT_RX_SLOTS;
+}
+
+void noteTxFailed() {
+  g_txFailedCount++;
+}
+
 void rememberFrame(const can_frame& frame, bool tx) {
   const uint32_t now = millis();
   const uint32_t id = (frame.can_id & CAN_EFF_FLAG)
@@ -1656,6 +1725,7 @@ void rememberFrame(const can_frame& frame, bool tx) {
     g_500kLastRxMs = now;
     g_500kLastId = id;
     g_lastCanRxMs = now;
+    recordRecentRx(id, frame.can_dlc, frame.data, now);
   }
 }
 

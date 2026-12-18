@@ -196,6 +196,7 @@ bool enqueueWake() {
 }
 
 void transmitFailure(uint32_t now) {
+  noteTxFailed();
   if (phase != Phase::Stopping) {
     failAndStop("CAN transmit failed; attempting OFF, shutdown is not confirmed");
     return;
