@@ -172,18 +172,29 @@ requires `g_liveMode` AND `can_ready`.
 All pages link back to Home (`/`). No page is orphaned.
 
 1. **Home (`/`)** — Landing page with single-row overall status (Phase, Bridge TX,
-   250k RX, 500k RX/TX, Errors) and large buttons to open Bridge UI or Settings.
+   250k RX/TX, 500k RX/TX, Errors) and large buttons to open Bridge UI, Settings,
+   500k Test Page, and 250k Test Page.
 2. **Bridge UI (`/bridge`)** — Main control page:
    - Sticky top bar — Phase badge, 250k/500k RX counts, GO LIVE / STOP LIVE
      toggle, Home link, Settings link
    - Live Telemetry card — 250k Firefly RX, 500k Heater RX/TX, Firefly command,
      ambient temp, heater core state, settle/cool status
-   - Test Controls card — Always-visible test buttons (always enabled, no gating)
+   - Test Controls card — Test buttons disabled when bridge is LIVE
    - Commissioning Step card — Current step title and description
    - Recent 250k Firefly Frames card — TWAI listen-only frames decoded with DGN
    - Sent Test / Control Frames card — TX frames sent via MCP2515
+   - Status badge shows "LIVE BRIDGE" or "IDLE" in the top bar.
 3. **Settings (`/settings`)** — Change Wi-Fi AP name (SSID) and password.
    Saved in ESP32 NVS and persists across reboots.
+4. **500k Test Page (`/test-500k`)** — All 500k test buttons with last test
+   result indicator (OK/FAILED), sent frames window, GO LIVE / STOP LIVE toggle.
+   Buttons disabled when bridge is LIVE.
+5. **250k Test Page (`/test-250k`)** — Listen-only page showing primary Firefly
+   frame status: heater mode (OFF/COOL/HEAT/AUTO/FAN_ONLY/AUX_HEAT), ambient
+   temp, setpoint, last updated times for each, recent 250k frames window.
+   GO LIVE / STOP LIVE toggle.
+
+
 
 
 ## Hardware

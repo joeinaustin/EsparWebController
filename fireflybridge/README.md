@@ -46,11 +46,20 @@ requires `g_liveMode` AND `can_ready`.
 All pages link back to Home (`/`). No page is orphaned.
 
 - **Home (`/`)** — Landing page with single-row overall status (Phase, Bridge TX,
-  250k RX, 500k RX/TX, Errors) and large buttons to open Bridge UI or Settings.
+  250k RX/TX, 500k RX/TX, Errors) and large buttons to open Bridge UI, Settings,
+  500k Test Page, and 250k Test Page.
 - **Bridge UI (`/bridge`)** — Main control page with test buttons, GO LIVE /
-  STOP LIVE, telemetry, recent frames, commissioning steps.
+  STOP LIVE, telemetry, recent frames, commissioning steps. Test buttons disabled
+  when bridge is LIVE.
 - **Settings (`/settings`)** — Change Wi-Fi AP name (SSID) and password
   (saved in ESP32 NVS via `Preferences`). Home link at top.
+- **500k Test Page (`/test-500k`)** — All 500k test buttons with last test
+  result indicator (OK/FAILED), sent frames window, GO LIVE / STOP LIVE toggle.
+  Buttons disabled when bridge is LIVE.
+- **250k Test Page (`/test-250k`)** — Listen-only page showing primary Firefly
+  frame status: heater mode (OFF/COOL/HEAT/AUTO/FAN_ONLY/AUX_HEAT), ambient
+  temp, setpoint, last updated times for each, recent 250k frames window.
+  GO LIVE / STOP LIVE toggle.
 
 - **SoftAP:** `EsparFireflyBridge` / `abcdefgh` at `http://192.168.4.1/`
 - **Serial error rate limiting:** duplicate error messages are deduplicated;
@@ -72,12 +81,15 @@ mode and the decoder maps Firefly thermostat commands to heater commands.
 |----------|--------|-------------|
 | `/` | GET | Home landing page |
 | `/bridge` | GET | Bridge commissioning UI |
-| `/api/status` | GET | JSON telemetry (phase, counts, frames, errors, liveMode) |
+| `/test-500k` | GET | 500k CAN test page |
+| `/test-250k` | GET | 250k CAN test page |
+| `/api/status` | GET | JSON telemetry (phase, counts, frames, errors, liveMode, test result, frame timestamps) |
 | `/api/settings` | GET | AP SSID/password JSON |
 | `/settings` | GET | Settings page HTML |
 | `/settings/save` | POST | Save AP SSID/password to NVS |
 | `/settings/reset` | POST | Reset AP settings to compile-time defaults |
 | `/api/action` | POST | `?cmd=golive|pause|hb500|wake500|test_off|test_heat|test_cool_on|test_cool_off|listen250k|next|prev` |
+
 
 ## Hardware and Bring-Up Checklist
 

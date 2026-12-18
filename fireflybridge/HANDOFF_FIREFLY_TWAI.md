@@ -66,20 +66,21 @@ Transmission stops when:
 - `clearPendingTransmits()` aborts the MCP2515 transmit buffer and flushes the software queue on boot, on GO LIVE, and on pause.
 - No auto-heartbeat, no auto-advance, no auto-OFF fallback.
 - **GO LIVE / STOP LIVE** toggle button at top right: shows "GO LIVE (Skip Tests)" (green) when idle, "STOP LIVE BRIDGE" (red) when in `BridgePhase::LIVE`. Clicking STOP calls `pause()` which stops bridge TX, clears pending transmits, and issues OFF if heater is running.
-- **Test Controls card** (always visible below telemetry): buttons for Ping Heartbeat, Send Safe OFF Probe, Test OFF, Test Live HEAT. All buttons are always enabled — click any to send a single frame immediately.
+- **Test Controls card** (visible below telemetry): buttons for Ping Heartbeat, Send Safe OFF Probe, Test OFF, Test Live HEAT. All buttons disabled when bridge is LIVE.
 - Status badge shows "LIVE BRIDGE" or "IDLE" in the top bar.
 
 ### Web UI Layout
 All pages link back to Home (`/`). No page is orphaned.
 
 1. **Home (`/`)** — Landing page with single-row overall status (Phase, Bridge TX,
-   250k RX, 500k RX/TX, Errors) and large buttons to open Bridge UI or Settings.
+   250k RX/TX, 500k RX/TX, Errors) and large buttons to open Bridge UI, Settings,
+   500k Test Page, and 250k Test Page.
 2. **Bridge UI (`/bridge`)** — Main control page:
    - Sticky top bar — Phase badge, 250k/500k RX counts, GO LIVE / STOP LIVE
      toggle, Home link, Settings link
    - Live Telemetry card — 250k Firefly RX, 500k Heater RX/TX, Firefly command,
      ambient temp, heater core state, settle/cool status
-   - Test Controls card — Always-visible test buttons (always enabled, no gating)
+   - Test Controls card — Test buttons disabled when bridge is LIVE
    - Commissioning Step card — Current step title and description (informational only)
    - Recent 250k Firefly Frames card — TWAI listen-only frames decoded with DGN
    - Sent Test / Control Frames card — TX frames sent via MCP2515 (heartbeats, OFF, HEAT probes)
@@ -88,6 +89,15 @@ All pages link back to Home (`/`). No page is orphaned.
    Saved in ESP32 NVS (`Preferences`) so they persist across reboots.
    Home link at top. Changing AP disconnects the page; reconnect to the new SSID
    and reload.
+4. **500k Test Page (`/test-500k`)** — All 500k test buttons (Ping Heartbeat,
+   Safe OFF Probe, Test OFF, Test Live HEAT, Listen 250k) with last test result
+   indicator (OK/FAILED), sent frames window, GO LIVE / STOP LIVE toggle.
+   Buttons disabled when bridge is LIVE.
+5. **250k Test Page (`/test-250k`)** — Listen-only page showing primary Firefly
+   frame status: heater mode (OFF/COOL/HEAT/AUTO/FAN_ONLY/AUX_HEAT), ambient
+   temp, setpoint, last updated times for each, recent 250k frames window.
+   GO LIVE / STOP LIVE toggle.
+
 
 ### Verified `heater_control_core.h` Interface Notes
 - `sendHeartbeat()` exists in `heater_control_core.h` and sends `0x60D` (`8` zero bytes). `serviceControl()` only sends automatically when `g_liveMode` is true (GO LIVE active).

@@ -227,6 +227,11 @@ char g_lastErrText[96] = "";
 uint32_t g_lastErrRepeatCount = 0;
 uint32_t g_totalErrorCount = 0;
 
+// Last test result tracking (for test page success/fail indicator)
+char g_lastTestCmd[32] = "";
+bool g_lastTestOk = false;
+uint32_t g_lastTestMs = 0;
+
 // ============================================================================
 // Helpers
 // ============================================================================
@@ -836,16 +841,18 @@ async function refresh(){
     el('stepDesc').textContent = info.d;
 
     const liveMode = s.liveMode;
+    const disabled = liveMode ? 'disabled' : '';
+    const disabledTip = liveMode ? ' (bridge is live — tests disabled)' : '';
     let testBtns = '';
-    testBtns += `<button class="btn-pri" onclick="act('hb500')">Ping 1x 0x60D Heartbeat (500k CAN)</button>`;
-    testBtns += `<button class="btn-sec" onclick="act('wake500')">Send 1x Safe OFF Probe (500k CAN)</button>`;
-    testBtns += `<button class="btn-warn" onclick="act('test_off')">Test OFF — Cancels All Tests</button>`;
-    testBtns += `<button class="btn-red" onclick="act('test_heat')">Test Live HEAT (${s.ffSpF} F) (500k CAN)</button>`;
-    testBtns += `<button class="btn-sec" onclick="act('listen250k')">Listen 250k (TWAI CAN - RX Only)</button>`;
+    testBtns += `<button class="btn-pri" ${disabled} onclick="act('hb500')">Ping 1x 0x60D Heartbeat (500k CAN)${disabledTip}</button>`;
+    testBtns += `<button class="btn-sec" ${disabled} onclick="act('wake500')">Send 1x Safe OFF Probe (500k CAN)${disabledTip}</button>`;
+    testBtns += `<button class="btn-warn" ${disabled} onclick="act('test_off')">Test OFF — Cancels All Tests${disabledTip}</button>`;
+    testBtns += `<button class="btn-red" ${disabled} onclick="act('test_heat')">Test Live HEAT (${s.ffSpF} F) (500k CAN)${disabledTip}</button>`;
+    testBtns += `<button class="btn-sec" ${disabled} onclick="act('listen250k')">Listen 250k (TWAI CAN - RX Only)${disabledTip}</button>`;
     el('testControls').innerHTML = testBtns;
 
     el('testControlsDesc').textContent = liveMode
-      ? 'LIVE BRIDGE is active. Continuous TX enabled.'
+      ? 'LIVE BRIDGE is active. Test buttons are disabled.'
       : 'IDLE. Click a test button to send a single frame on its CAN bus, or GO LIVE for continuous bridging.';
 
     el('recent250').textContent = s.frames.length ? s.frames.join('\n') : 'No 250k frames yet...';
@@ -927,6 +934,277 @@ load();
 </html>
 )rawliteral";
 
+const char TEST_500K_HTML[] PROGMEM = R"rawliteral(
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>500k Heater CAN Test — Firefly -> Espar Bridge</title>
+<style>
+  body{font-family:system-ui,-apple-system,sans-serif;background:#111827;color:#f3f4f6;margin:0;padding:16px;max-width:780px;margin-inline:auto}
+  .card{background:#1f2937;border:1px solid #374151;border-radius:10px;padding:16px;margin-bottom:16px}
+  .badge{display:inline-block;padding:4px 9px;border-radius:999px;font-size:12px;font-weight:700}
+  .ok{background:#065f46;color:#a7f3d0}.warn{background:#92400e;color:#fde68a}.live{background:#1d4ed8;color:#dbeafe}.bad{background:#7f1d1d;color:#fecaca}
+  button{border:0;border-radius:10px;padding:24px 36px;font-weight:900;cursor:pointer;font-size:19px;min-height:64px;min-width:140px;display:block;width:100%;margin:10px 0}
+  button:active{transform:scale(0.97)}
+  button.sent{background:#6b7280!important;color:#e5e7eb!important;opacity:1;pointer-events:none}
+  button.sent:after{content:" ▪"}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  .btn-pri{background:#2563eb;color:#fff}.btn-sec{background:#374151;color:#f3f4f6}
+  .btn-warn{background:#d97706;color:#fff}.btn-red{background:#dc2626;color:#fff}
+  .btn-live{background:#16a34a;color:#fff}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+  .kv{background:#111827;padding:10px 12px;border-radius:8px;font-size:13px}
+  .kv b{display:block;color:#9ca3af;font-size:11px;text-transform:uppercase}
+  pre{background:#111827;padding:10px;border-radius:8px;overflow:auto;font-size:12px;margin:8px 0 0}
+  h2{margin:0 0 8px;font-size:17px}
+  h3{margin:0 0 8px;font-size:15px;color:#9ca3af}
+  p{font-size:13px;color:#d1d5db;margin:8px 0}
+  .nav-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+  .result{padding:8px 12px;border-radius:8px;margin:10px 0;font-size:13px}
+  .result.ok{background:#065f46;color:#a7f3d0}
+  .result.bad{background:#7f1d1d;color:#fecaca}
+  .result.none{background:#374151;color:#9ca3af}
+  .live-toggle{background:#1f2937;border:1px solid #374151;border-radius:8px;padding:12px;margin-bottom:16px;display:flex;gap:8px;align-items:center;justify-content:space-between}
+</style>
+</head>
+<body>
+<div class="card">
+  <h2 style="margin-top:0">500k Heater CAN Test</h2>
+  <p>Test buttons send a single frame on the 500k MCP2515 bus. Disabled when LIVE BRIDGE is active.</p>
+</div>
+
+<div class="nav-row">
+  <button class="btn-sec" onclick="location.href='/'">Home</button>
+  <button class="btn-sec" onclick="location.href='/bridge'">Bridge UI</button>
+  <button class="btn-sec" onclick="location.href='/settings'">Settings</button>
+  <button class="btn-sec" onclick="location.href='/test-250k'">250k Test Page</button>
+</div>
+
+<div class="live-toggle" id="liveToggle">
+  <span><strong id="liveLabel">IDLE</strong> — Bridge TX</span>
+  <button id="liveBtn" class="btn-live" onclick="act('golive')">GO LIVE</button>
+</div>
+
+<div class="card">
+  <h3>Last Test Result</h3>
+  <div id="testResult" class="result none">No test run yet.</div>
+</div>
+
+<div class="card">
+  <h3>Test Buttons (500k CAN)</h3>
+  <p id="testButtonsDesc" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
+  <div id="testControls" style="display:flex;flex-wrap:wrap;gap:12px"></div>
+</div>
+
+<div class="card">
+  <h3>Sent Test / Control Frames (500k MCP2515)</h3>
+  <pre id="txFrames">No frames sent yet...</pre>
+</div>
+
+<script>
+async function act(cmd){
+  document.querySelectorAll('button').forEach(b=>{b.classList.add('sent');b.disabled=true});
+  const res = await fetch('/api/action?cmd='+encodeURIComponent(cmd), {method:'POST'});
+  const t = await res.text();
+  document.querySelectorAll('button.sent').forEach(b=>{b.classList.remove('sent');b.disabled=false});
+  refresh();
+}
+
+function el(id){return document.getElementById(id);}
+
+async function refresh(){
+  try{
+    const r = await fetch('/api/status');
+    const s = await r.json();
+    const liveMode = s.liveMode === 'true';
+
+    // Live toggle
+    const liveBtn = el('liveBtn');
+    const liveLabel = el('liveLabel');
+    if(liveMode){
+      liveLabel.textContent = 'LIVE BRIDGE';
+      liveLabel.className = 'badge live';
+      liveBtn.textContent = 'STOP LIVE BRIDGE';
+      liveBtn.className = 'btn-red';
+      liveBtn.onclick = function(){ act('pause'); };
+    } else {
+      liveLabel.textContent = 'IDLE';
+      liveLabel.className = 'badge bad';
+      liveBtn.textContent = 'GO LIVE';
+      liveBtn.className = 'btn-live';
+      liveBtn.onclick = function(){ act('golive'); };
+    }
+
+    // Last test result
+    const resDiv = el('testResult');
+    if(s.lastTestMs > 0){
+      const ok = s.lastTestOk === 'true';
+      resDiv.className = 'result ' + (ok ? 'ok' : 'bad');
+      resDiv.textContent = s.lastTestCmd + ' — ' + (ok ? 'OK (frame queued)' : 'FAILED (blocked or not accepted)') + ' (' + ((s.lastTestMs - s.lastTestMs) ? '' : '') + ')';
+    } else {
+      resDiv.className = 'result none';
+      resDiv.textContent = 'No test run yet.';
+    }
+
+    // Test buttons - disabled when live
+    const disabled = liveMode ? 'disabled' : '';
+    const disabledTip = liveMode ? ' (bridge is live — tests disabled)' : '';
+    el('testButtonsDesc').textContent = liveMode
+      ? 'LIVE BRIDGE is active. Test buttons are disabled.'
+      : 'Bridge is IDLE. Test buttons are enabled.';
+
+    let testBtns = '';
+    testBtns += `<button class="btn-pri" ${disabled} onclick="act('hb500')">Ping 1x 0x60D Heartbeat (500k CAN)${disabledTip}</button>`;
+    testBtns += `<button class="btn-sec" ${disabled} onclick="act('wake500')">Send 1x Safe OFF Probe (500k CAN)${disabledTip}</button>`;
+    testBtns += `<button class="btn-warn" ${disabled} onclick="act('test_off')">Test OFF — Cancels All Tests${disabledTip}</button>`;
+    testBtns += `<button class="btn-red" ${disabled} onclick="act('test_heat')">Test Live HEAT (${s.ffSpF} F) (500k CAN)${disabledTip}</button>`;
+    testBtns += `<button class="btn-sec" ${disabled} onclick="act('listen250k')">Listen 250k (TWAI CAN - RX Only)${disabledTip}</button>`;
+    el('testControls').innerHTML = testBtns;
+
+    el('txFrames').textContent = s.txFrames.length ? s.txFrames.join('\n') : 'No frames sent yet...';
+  } catch(e){}
+}
+setInterval(refresh, 1000);
+refresh();
+</script>
+</body>
+</html>
+)rawliteral";
+
+const char TEST_250K_HTML[] PROGMEM = R"rawliteral(
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>250k Firefly CAN Test — Firefly -> Espar Bridge</title>
+<style>
+  body{font-family:system-ui,-apple-system,sans-serif;background:#111827;color:#f3f4f6;margin:0;padding:16px;max-width:780px;margin-inline:auto}
+  .card{background:#1f2937;border:1px solid #374151;border-radius:10px;padding:16px;margin-bottom:16px}
+  .badge{display:inline-block;padding:4px 9px;border-radius:999px;font-size:12px;font-weight:700}
+  .ok{background:#065f46;color:#a7f3d0}.warn{background:#92400e;color:#fde68a}.live{background:#1d4ed8;color:#dbeafe}.bad{background:#7f1d1d;color:#fecaca}
+  button{border:0;border-radius:10px;padding:24px 36px;font-weight:900;cursor:pointer;font-size:19px;min-height:64px;min-width:140px;display:block;width:100%;margin:10px 0}
+  button:active{transform:scale(0.97)}
+  button.sent{background:#6b7280!important;color:#e5e7eb!important;opacity:1;pointer-events:none}
+  button.sent:after{content:" ▪"}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  .btn-pri{background:#2563eb;color:#fff}.btn-sec{background:#374151;color:#f3f4f6}
+  .btn-live{background:#16a34a;color:#fff}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+  .kv{background:#111827;padding:10px 12px;border-radius:8px;font-size:13px}
+  .kv b{display:block;color:#9ca3af;font-size:11px;text-transform:uppercase}
+  pre{background:#111827;padding:10px;border-radius:8px;overflow:auto;font-size:12px;margin:8px 0 0}
+  h2{margin:0 0 8px;font-size:17px}
+  h3{margin:0 0 8px;font-size:15px;color:#9ca3af}
+  p{font-size:13px;color:#d1d5db;margin:8px 0}
+  .nav-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+  .live-toggle{background:#1f2937;border:1px solid #374151;border-radius:8px;padding:12px;margin-bottom:16px;display:flex;gap:8px;align-items:center;justify-content:space-between}
+</style>
+</head>
+<body>
+<div class="card">
+  <h2 style="margin-top:0">250k Firefly CAN Test</h2>
+  <p>Listen-only page showing the status of primary Firefly frames the bridge decodes. No TX possible on 250k bus.</p>
+</div>
+
+<div class="nav-row">
+  <button class="btn-sec" onclick="location.href='/'">Home</button>
+  <button class="btn-sec" onclick="location.href='/bridge'">Bridge UI</button>
+  <button class="btn-sec" onclick="location.href='/settings'">Settings</button>
+  <button class="btn-sec" onclick="location.href='/test-500k'">500k Test Page</button>
+</div>
+
+<div class="live-toggle" id="liveToggle">
+  <span><strong id="liveLabel">IDLE</strong> — Bridge TX</span>
+  <button id="liveBtn" class="btn-live" onclick="act('golive')">GO LIVE</button>
+</div>
+
+<div class="card">
+  <h3>Primary Firefly Frame Status (250k TWAI Listen-Only)</h3>
+  <div class="grid">
+    <div class="kv"><b>Heater Mode</b><span id="ffMode">-</span></div>
+    <div class="kv"><b>Mode Last Updated</b><span id="lastModeMs">never</span></div>
+    <div class="kv"><b>Setpoint</b><span id="ffSpF">-</span> °F</div>
+    <div class="kv"><b>Setpoint Last Updated</b><span id="lastSetpointMs">never</span></div>
+    <div class="kv"><b>Ambient Temp</b><span id="roomF">-</span> °F</div>
+    <div class="kv"><b>Ambient Last Updated</b><span id="lastRoomMs">never</span></div>
+    <div class="kv"><b>Last 250k Frame</b><span id="last250RxMs">never</span></div>
+    <div class="kv"><b>250k RX Count</b><span id="rx250">0</span></div>
+  </div>
+  <p style="font-size:12px;color:#9ca3af">Mode values: OFF=heater off, COOL=cooling active (forces heater OFF), HEAT=heater heating, AUTO/FAN_ONLY/AUX_HEAT=heater OFF</p>
+</div>
+
+<div class="card">
+  <h3>Recent 250k Firefly Frames (TWAI Listen-Only)</h3>
+  <pre id="recent250">Waiting for frames...</pre>
+</div>
+
+<script>
+async function act(cmd){
+  document.querySelectorAll('button').forEach(b=>{b.classList.add('sent');b.disabled=true});
+  const res = await fetch('/api/action?cmd='+encodeURIComponent(cmd), {method:'POST'});
+  const t = await res.text();
+  document.querySelectorAll('button.sent').forEach(b=>{b.classList.remove('sent');b.disabled=false});
+  refresh();
+}
+
+function el(id){return document.getElementById(id);}
+
+function fmtMs(ms){
+  if(!ms || ms === 0) return 'never';
+  const s = Math.floor((Date.now() - ms) / 1000);
+  if(s < 60) return s + 's ago';
+  if(s < 3600) return Math.floor(s/60) + 'm ago';
+  return Math.floor(s/3600) + 'h ago';
+}
+
+async function refresh(){
+  try{
+    const r = await fetch('/api/status');
+    const s = await r.json();
+    const liveMode = s.liveMode === 'true';
+
+    // Live toggle
+    const liveBtn = el('liveBtn');
+    const liveLabel = el('liveLabel');
+    if(liveMode){
+      liveLabel.textContent = 'LIVE BRIDGE';
+      liveLabel.className = 'badge live';
+      liveBtn.textContent = 'STOP LIVE BRIDGE';
+      liveBtn.className = 'btn-red';
+      liveBtn.onclick = function(){ act('pause'); };
+    } else {
+      liveLabel.textContent = 'IDLE';
+      liveLabel.className = 'badge bad';
+      liveBtn.textContent = 'GO LIVE';
+      liveBtn.className = 'btn-live';
+      liveBtn.onclick = function(){ act('golive'); };
+    }
+
+    // Primary frame status
+    el('ffMode').textContent = s.ffMode;
+    el('ffMode').className = 'badge ' + (s.ffMode === 'OFF' ? 'bad' : (s.ffMode === 'HEAT' ? 'ok' : 'warn'));
+    el('lastModeMs').textContent = fmtMs(s.lastModeMs);
+    el('ffSpF').textContent = s.ffSpF;
+    el('lastSetpointMs').textContent = fmtMs(s.lastSetpointMs);
+    el('roomF').textContent = s.roomFresh ? s.roomF : 'STALE';
+    el('roomF').className = 'badge ' + (s.roomFresh ? 'ok' : 'bad');
+    el('lastRoomMs').textContent = fmtMs(s.lastRoomMs);
+    el('last250RxMs').textContent = fmtMs(s.last250RxMs);
+    el('rx250').textContent = s.rx250;
+
+    el('recent250').textContent = s.frames.length ? s.frames.join('\n') : 'No 250k frames yet...';
+  } catch(e){}
+}
+setInterval(refresh, 1000);
+refresh();
+</script>
+</body>
+</html>
+)rawliteral";
+
 void handleRoot() {
   server.sendHeader("Cache-Control", "no-store");
   server.send_P(200, "text/html; charset=utf-8", HOME_HTML);
@@ -984,6 +1262,16 @@ void handleSettingsReset() {
   }
   applyApSettings();
   server.send(200, "text/plain", "OK");
+}
+
+void handleTest500k() {
+  server.sendHeader("Cache-Control", "no-store");
+  server.send_P(200, "text/html; charset=utf-8", TEST_500K_HTML);
+}
+
+void handleTest250k() {
+  server.sendHeader("Cache-Control", "no-store");
+  server.send_P(200, "text/html; charset=utf-8", TEST_250K_HTML);
 }
 
 void handleStatus() {
@@ -1062,6 +1350,8 @@ void handleStatus() {
             "\"corePhase\":\"%s\",\"heaterMode\":\"%s\",\"heaterSpF\":%u,"
             "\"stateHex\":\"%02X\",\"faultHex\":\"%02X\","
             "\"errTotal\":%lu,\"errRep\":%lu,\"liveMode\":%s,"
+            "\"lastTestCmd\":\"%s\",\"lastTestOk\":%s,\"lastTestMs\":%lu,"
+            "\"lastModeMs\":%lu,\"lastSetpointMs\":%lu,\"lastRoomMs\":%lu,\"last250RxMs\":%lu,"
             "\"settleRemS\":%lu,\"cool\":%s,\"coolSim\":%s,\"msg\":\"%s\",\"frames\":%s,\"txFrames\":%s}",
             static_cast<unsigned>(g_phase),
             g_bussesConfirmed ? "true" : "false",
@@ -1083,6 +1373,13 @@ void handleStatus() {
             static_cast<unsigned long>(g_totalErrorCount),
             static_cast<unsigned long>(g_lastErrRepeatCount),
             g_liveMode ? "true" : "false",
+            g_lastTestCmd,
+            g_lastTestOk ? "true" : "false",
+            static_cast<unsigned long>(g_lastTestMs),
+            static_cast<unsigned long>(g_lastThermostatRxMs),
+            static_cast<unsigned long>(g_setpointLastChangedMs),
+            static_cast<unsigned long>(g_fireflyRoomRxMs),
+            static_cast<unsigned long>(g_250kLastRxMs),
             static_cast<unsigned long>(settleRemS),
            isCoolingActive(now) ? "true" : "false",
            g_simCoolingTest ? "true" : "false",
@@ -1105,6 +1402,9 @@ void handleAction() {
     g_phase = BridgePhase::LIVE;
     clearPendingTransmits();
     setActionMsg("GO LIVE activated! Automatic bridge running (TX now enabled).");
+    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "GO LIVE");
+    g_lastTestOk = true;
+    g_lastTestMs = now;
   } else if (cmd == "pause") {
     g_liveMode = false;
     g_simCoolingTest = false;
@@ -1117,12 +1417,35 @@ void handleAction() {
     }
     serviceTransmit(now);
     setActionMsg("Paused. Returned to passive listen (zero TX).");
+    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "PAUSE");
+    g_lastTestOk = true;
+    g_lastTestMs = now;
   } else if (cmd == "hb500") {
-    send500kHeartbeatPing(now);
-    serviceTransmit(now);
+    if (!can_ready) {
+      setActionMsg("500k MCP2515 not initialized.");
+      snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Ping Heartbeat");
+      g_lastTestOk = false;
+      g_lastTestMs = now;
+    } else {
+      send500kHeartbeatPing(now);
+      serviceTransmit(now);
+      snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Ping Heartbeat");
+      g_lastTestOk = true;
+      g_lastTestMs = now;
+    }
   } else if (cmd == "wake500") {
-    send500kOffWake(now);
-    serviceTransmit(now);
+    if (!can_ready) {
+      setActionMsg("500k MCP2515 not initialized.");
+      snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Safe OFF Probe");
+      g_lastTestOk = false;
+      g_lastTestMs = now;
+    } else {
+      send500kOffWake(now);
+      serviceTransmit(now);
+      snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Safe OFF Probe");
+      g_lastTestOk = true;
+      g_lastTestMs = now;
+    }
   } else if (cmd == "next") {
     if (g_phase == BridgePhase::WAKE_VERIFY && g_bussesConfirmed) {
       g_phase = BridgePhase::STEP_DECODE;
@@ -1151,6 +1474,9 @@ void handleAction() {
     } else {
       setActionMsg("250k listen: latest frames shown in Recent 250k card above.");
     }
+    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Listen 250k");
+    g_lastTestOk = true;
+    g_lastTestMs = now;
   } else if (cmd == "test_off") {
     g_simCoolingTest = false;
     RequestResult res = requestHeaterOff("Web test OFF - cancelling all tests");
@@ -1158,19 +1484,34 @@ void handleAction() {
     recordControlChange(now);
     setActionMsg(res.message);
     serviceTransmit(now);
+    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Test OFF");
+    g_lastTestOk = (res.code == RequestCode::Accepted);
+    g_lastTestMs = now;
   } else if (cmd == "test_cool_on") {
     g_simCoolingTest = true;
     issueSafeHeaterOff("Simulated AC cooling ON", now);
     setActionMsg("Simulated AC cooling ON -> heater forced OFF.");
     serviceTransmit(now);
+    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Sim Cooling ON");
+    g_lastTestOk = true;
+    g_lastTestMs = now;
   } else if (cmd == "test_cool_off") {
     g_simCoolingTest = false;
     setActionMsg("Simulated AC cooling cleared.");
+    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Sim Cooling OFF");
+    g_lastTestOk = true;
+    g_lastTestMs = now;
   } else if (cmd == "test_heat") {
     if (isCoolingActive(now)) {
       setActionMsg("Blocked: AC cooling is active.");
+      snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Test HEAT");
+      g_lastTestOk = false;
+      g_lastTestMs = now;
     } else if (!controlRoomFresh(now)) {
       setActionMsg("Blocked: Firefly ambient temp not fresh yet.");
+      snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Test HEAT");
+      g_lastTestOk = false;
+      g_lastTestMs = now;
     } else {
       RequestResult res = requestHeaterMode(Mode::Heat, g_fireflySetpointF, 0);
       if (res.code == RequestCode::Accepted) {
@@ -1178,6 +1519,9 @@ void handleAction() {
       }
       setActionMsg(res.message);
       serviceTransmit(now);
+      snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Test HEAT");
+      g_lastTestOk = (res.code == RequestCode::Accepted);
+      g_lastTestMs = now;
     }
   }
 
@@ -1348,6 +1692,8 @@ void setup() {
 
   server.on("/", HTTP_GET, handleRoot);
   server.on("/bridge", HTTP_GET, handleBridge);
+  server.on("/test-500k", HTTP_GET, handleTest500k);
+  server.on("/test-250k", HTTP_GET, handleTest250k);
   server.on("/api/status", HTTP_GET, handleStatus);
   server.on("/api/settings", HTTP_GET, handleSettings);
   server.on("/settings", HTTP_GET, handleSettingsPage);

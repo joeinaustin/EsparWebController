@@ -846,11 +846,11 @@ Transmission stops when:
   Tests)" (green) when idle, "STOP LIVE BRIDGE" (red) when in `BridgePhase::LIVE`.
   Clicking STOP calls `pause()` which stops bridge TX, clears pending transmits,
   and issues OFF if heater is running.
-- **Test Controls card** (always visible below telemetry): 5 buttons, all always
-  enabled:
+- **Test Controls card** (visible below telemetry): 5 buttons, disabled when
+  bridge is LIVE:
   1. Ping 1x 0x60D Heartbeat (500k CAN) — `act('hb500')`
   2. Send 1x Safe OFF Probe (500k CAN) — `act('wake500')`
-  3. Test OFF (500k CAN) — `act('test_off')` (cancels running sim cooling test)
+  3. Test OFF — Cancels All Tests — `act('test_off')`
   4. Test Live HEAT (N F) (500k CAN) — `act('test_heat')`
   5. Listen 250k (TWAI CAN - RX Only) — `act('listen250k')`
 - Status badge shows "LIVE BRIDGE" or "IDLE" in the top bar.
@@ -859,37 +859,61 @@ Transmission stops when:
 All pages link back to Home (`/`). No page is orphaned.
 
 1. **Home (`/`)** — Landing page with single-row overall status (Phase, Bridge TX,
-   250k RX, 500k RX/TX, Errors) and large buttons to open Bridge UI or Settings.
+   250k RX/TX, 500k RX/TX, Errors) and large buttons to open Bridge UI, Settings,
+   500k Test Page, and 250k Test Page.
 2. **Bridge UI (`/bridge`)** — Main control page:
    - Sticky top bar — Phase badge, 250k/500k RX counts, GO LIVE / STOP LIVE
      toggle, Home link, Settings link
    - Live Telemetry card — 250k Firefly RX, 500k Heater RX/TX, Firefly command,
      ambient temp, heater core state, settle/cool status
-   - Test Controls card — Always-visible test buttons (always enabled, no gating):
-     1. Ping 1x 0x60D Heartbeat (500k CAN) — `act('hb500')`
-     2. Send 1x Safe OFF Probe (500k CAN) — `act('wake500')`
-     3. Test OFF — Cancels All Tests — `act('test_off')`
-     4. Test Live HEAT (N F) (500k CAN) — `act('test_heat')`
-     5. Listen 250k (TWAI CAN - RX Only) — `act('listen250k')`
+   - Test Controls card — Test buttons disabled when bridge is LIVE
    - Commissioning Step card — Current step title and description
    - Recent 250k Firefly Frames card — TWAI listen-only frames decoded with DGN
    - Sent Test / Control Frames card — TX frames sent via MCP2515
    - Status badge shows "LIVE BRIDGE" or "IDLE" in the top bar.
 3. **Settings (`/settings`)** — Change Wi-Fi AP name (SSID) and password.
    Saved in ESP32 NVS and persists across reboots. Home link at top.
+4. **500k Test Page (`/test-500k`)** — All 500k test buttons (Ping Heartbeat,
+   Safe OFF Probe, Test OFF, Test Live HEAT, Listen 250k) with last test
+   result indicator (OK/FAILED), sent frames window, GO LIVE / STOP LIVE toggle.
+   Buttons disabled when bridge is LIVE.
+5. **250k Test Page (`/test-250k`)** — Listen-only page showing primary Firefly
+   frame status: heater mode (OFF/COOL/HEAT/AUTO/FAN_ONLY/AUX_HEAT), ambient
+   temp, setpoint, last updated times for each, recent 250k frames window.
+   GO LIVE / STOP LIVE toggle.
 
 ### API Endpoints
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/` | GET | Home landing page (HOME_HTML) |
 | `/bridge` | GET | Bridge commissioning UI (BRIDGE_HTML) |
-| `/api/status` | GET | JSON telemetry (phase, counts, frames, errors, liveMode) |
+| `/test-500k` | GET | 500k CAN test page (TEST_500K_HTML) |
+| `/test-250k` | GET | 250k CAN test page (TEST_250K_HTML) |
+| `/api/status` | GET | JSON telemetry (phase, counts, frames, errors, liveMode, test result, frame timestamps) |
 | `/api/settings` | GET | AP SSID/password JSON |
 | `/settings` | GET | Settings page HTML (SETTINGS_HTML) |
 | `/settings/save` | POST | Save AP SSID/password to NVS |
 | `/settings/reset` | POST | Reset AP settings to compile-time defaults |
 | `/api/action` | POST | `?cmd=golive|pause|hb500|wake500|test_off|test_heat|test_cool_on|test_cool_off|listen250k|next|prev` |
-| `/api/action` | POST | `?cmd=golive|pause|hb500|wake500|test_off|test_heat|test_cool_on|test_cool_off|listen250k|next|prev` |
+
+### `/api/status` JSON Fields for Test Pages
+| Field | Description |
+|-------|-------------|
+| `liveMode` | `true` when GO LIVE active, `false` when idle |
+| `lastTestCmd` | Name of last test command executed |
+| `lastTestOk` | `true` if last test was accepted, `false` if blocked/failed |
+| `lastTestMs` | Milliseconds since boot when last test ran |
+| `lastModeMs` | Last time Firefly heater mode was decoded (250k) |
+| `lastSetpointMs` | Last time Firefly setpoint was decoded (250k) |
+| `lastRoomMs` | Last time Firefly ambient temp was decoded (250k) |
+| `last250RxMs` | Last time any 250k frame was received |
+| `ffMode` | Current Firefly mode (OFF/COOL/HEAT/AUTO/FAN_ONLY/AUX_HEAT) |
+| `ffSpF` | Current Firefly setpoint in °F |
+| `roomF` | Current ambient temp in °F |
+| `roomFresh` | `true` if ambient temp is fresh (< 20s stale) |
+| `frames` | Recent 250k RX frames with DGN and hex data |
+| `txFrames` | Recent 500k TX frames with hex data |
+
 
 ### Settings Page (NVS-persisted AP)
 - `GET /api/settings` — returns current AP SSID/password JSON
