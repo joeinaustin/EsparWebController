@@ -4,6 +4,8 @@
 **Level Shifter:** TXS0108E 8-Channel Bi-Directional (3.3V <-> 5V) — MCP2515 ONLY  
 **Last updated:** 2026-12-19
 
+> **Scope — applies repo-wide:** This wiring (GPIO pin map, TXS0108E MCP2515 level shifting, direct 3.3V SN65HVD230 TWAI) is the **standard/reusable CAN wiring for all ESP32-C3 dual-CAN projects and `.ino`/sketch files in this repository** that use the Firefly 250k (TWAI) + Espar 500k (MCP2515) architecture. Use this same wiring for any such sketch — e.g. `fireflybridge_twai_web.ino`, `fireflybridge.ino` (TWAI variant), `firefly_bridge_test.ino`, and related bridge/sketch files — unless a specific file documents a different pin assignment. The only file that uses the older **dual-MCP2515** (no TWAI) arrangement is `fireflybridge/fireflybridge.ino` as currently written.
+
 ---
 
 ## Level Shifter — TXS0108E (MCP2515 500k SPI Only)
@@ -92,5 +94,5 @@ Zero pin overlap: `MCP2515` (`4, 5, 6, 10, 1`) and `SN65HVD230` (`7, 3`) share *
 3. Confirm `R2` (`121`) is removed from `SN65HVD230` before connecting to the live 250k Firefly bus.
 4. Confirm `SN65HVD230` `3V3` -> `3.3V` (not `5V`), `GND` -> `GND`, `CTX` -> `GPIO 7`, `CRX` -> `GPIO 3` — **direct, no level shifter**.
 5. Confirm `MCP2515` `VCC` -> `5V`, `GND` -> `GND`, `SCK` -> TXS0108E `B1`, `SI` -> `B2`, `SO` -> `B3`, `CS` -> `B4`, `INT` -> `B5`.
-6. Flash `fireflybridge_twai_web.ino` (with `hardware_config.h` and `heater_control_core.h` in `fireflybridge_twai_web/`).
+6. Flash your ESP32-C3 dual-CAN sketch using this wiring. The reference is `fireflybridge_twai_web.ino` (with `hardware_config.h` and `heater_control_core.h` in `fireflybridge_twai_web/`); the same pin map applies to other repo sketches following the Firefly 250k (TWAI) + 500k (MCP2515) architecture.
 7. Note: `fireflybridge_twai_web.ino` caps Wi-Fi TX power at `15 dBm` (`WIFI_POWER_15dBm`) for ESP32-C3 SuperMini 3.3V stability. Join **`EsparFireflyBridge`** (pass: **`abcdefgh`**) and open **`http://192.168.4.1`**.

@@ -12,9 +12,9 @@ push the update to `main`.
 
 Commit `6d07513` "Add TXS0108E MCP2515 wiring guide; retain direct 3.3V version".
 If you pulled before this commit, run `git pull` to get the wiring guide updates:
-- `fireflybridge/WIRING_ESP32C3_TWAI_MCP2515.md` — updated to the TXS0108E level-shifter version (MCP2515 SPI shifted via TXS0108E A1–A5/B1–B5; SN65HVD230 TWAI still direct 3.3V on GPIO 7/3).
-- `fireflybridge/WIRING_ESP32C3_TWAI_MCP2515_DIRECT.md` — new direct 3.3V version (no level shifter; MCP2515 at 3.3V).
-- No `.ino` or `hardware_config.h` changes are required; the sketch works with either wiring.
+- `fireflybridge/WIRING_ESP32C3_TWAI_MCP2515.md` — updated to the TXS0108E level-shifter version (MCP2515 SPI shifted via TXS0108E A1–A5/B1–B5; SN65HVD230 TWAI still direct 3.3V on GPIO 7/3). This wiring is repo-wide for all ESP32-C3 dual-CAN projects/sketches using Firefly 250k (TWAI) + Espar 500k (MCP2515).
+- `fireflybridge/WIRING_ESP32C3_TWAI_MCP2515_DIRECT.md` — new direct 3.3V version (no level shifter; MCP2515 at 3.3V). Also repo-wide for that 3.3V end-to-end variant.
+- No `.ino` or `hardware_config.h` changes are required; the sketch works with either wiring. (Exception: `fireflybridge/fireflybridge.ino` uses the older dual-MCP2515 arrangement, not these guides.)
 
 ## Shared heater control and Firefly bridge
 

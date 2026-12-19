@@ -4,6 +4,8 @@
 **Level Shifter:** None (all logic at native 3.3V)  
 **Last updated:** 2026-12-19
 
+> **Scope — applies repo-wide:** This direct 3.3V wiring (GPIO pin map, no level shifter) is the **standard/reusable CAN wiring for all ESP32-C3 dual-CAN projects and `.ino`/sketch files in this repository** that use the Firefly 250k (TWAI) + Espar 500k (MCP2515) architecture with 3.3V logic end to end. Use this same wiring for any such sketch unless it documents a different assignment. (The TXS0108E variant is in `WIRING_ESP32C3_TWAI_MCP2515.md`. The older `fireflybridge/fireflybridge.ino` uses the dual-MCP2515 arrangement, not this guide.)
+
 ---
 
 ## 1. 250k Firefly RV-C Bus — TI `SN65HVD230` (`VP230`) Module (ESP32 TWAI)
