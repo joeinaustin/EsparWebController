@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Firefly -> Espar Bridge — Home</title>
+<style>
+  body{font-family:system-ui,-apple-system,sans-serif;background:#111827;color:#f3f4f6;margin:0;padding:16px;max-width:780px;margin-inline:auto}
+  .card{background:#1f2937;border:1px solid #374151;border-radius:10px;padding:16px;margin-bottom:16px}
+  .badge{display:inline-block;padding:4px 9px;border-radius:999px;font-size:12px;font-weight:700}
+  .ok{background:#065f46;color:#a7f3d0}.warn{background:#92400e;color:#fde68a}.live{background:#1d4ed8;color:#dbeafe}.bad{background:#7f1d1d;color:#fecaca}
+  button{border:0;border-radius:10px;padding:28px 40px;font-weight:900;cursor:pointer;font-size:20px;min-height:72px;min-width:200px;display:block;width:100%;margin:10px 0}
+  button:active{transform:scale(0.97)}
+  .btn-pri{background:#2563eb;color:#fff}.btn-sec{background:#374151;color:#f3f4f6}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+  .kv{background:#111827;padding:10px 12px;border-radius:8px;font-size:13px}
+  .kv b{display:block;color:#9ca3af;font-size:11px;text-transform:uppercase}
+  .status-row{background:#111827;border:1px solid #374151;border-radius:8px;padding:14px;margin:14px 0}
+  p{font-size:13px;color:#9ca3af;margin:8px 0}
+  a{color:#93c5fd;text-decoration:none}
+  a:hover{text-decoration:underline}
+</style>
+</head>
+<body>
+<div class="card">
+  <h2 style="margin-top:0">Firefly &rarr; Espar Bridge</h2>
+  <p>Main landing page. Status summary and links to every sub-page.</p>
+</div>
+
+<div class="status-row" id="homeStatus">
+  <div class="grid">
+    <div class="kv"><b>Phase</b><span id="homePhase" class="badge warn">-</span></div>
+    <div class="kv"><b>Bridge TX</b><span id="homeTx" class="badge bad">IDLE</span></div>
+    <div class="kv"><b>250k Firefly RX (MCP2515)</b><span id="home250" class="badge bad">-</span></div>
+    <div class="kv"><b>500k Heater RX/TX (TWAI)</b><span id="home500" class="badge bad">-</span></div>
+    <div class="kv"><b>Errors</b><span id="homeErr" class="badge bad">-</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Bridge Commissioning UI</h3>
+  <p>Main control page: GO LIVE / STOP LIVE, telemetry, commissioning steps, recent TX/RX frames (500k TWAI heater). No test buttons here.</p>
+  <button class="btn-pri" onclick="location.href='bridge.html'">Open Bridge UI</button>
+</div>
+
+<div class="card">
+  <h3>500k Heater CAN Test</h3>
+  <p>Test buttons send a single frame on the 500k TWAI heater bus. Disabled when LIVE BRIDGE is active.</p>
+  <button class="btn-sec" onclick="location.href='test-500k.html'">Open 500k Test Page</button>
+</div>
+
+<div class="card">
+  <h3>250k Firefly CAN Test</h3>
+  <p>Listen-only page showing primary Firefly frame status decoded on the 250k MCP2515 bus. No TX possible on 250k bus.</p>
+  <button class="btn-sec" onclick="location.href='test-250k.html'">Open 250k Test Page</button>
+</div>
+
+<div class="card">
+  <h3>Access Point Settings</h3>
+  <p>Change Wi-Fi AP name (SSID) and password. Saved in ESP32 NVS.</p>
+  <button class="btn-sec" onclick="location.href='settings.html'">Open Settings</button>
+</div>
+
+<div class="mock" style="margin-top:24px;color:#6b7280;font-size:12px">Preview mode — click between pages to simulate navigation. Flash the sketch and open http://192.168.4.1/ for live data.</div>
+
+<script>
+async function refresh(){
+  try{
+    const r = await fetch('/api/status');
+    const s = await r.json();
+    const p = s.phase;
+    document.getElementById('homePhase').textContent = (p === 6) ? 'LIVE BRIDGE' : ('Step ' + p);
+    document.getElementById('homePhase').className = 'badge ' + (p === 6 ? 'live' : 'warn');
+    document.getElementById('homeTx').textContent = s.liveMode === 'true' ? 'LIVE' : 'IDLE';
+    document.getElementById('homeTx').className = 'badge ' + (s.liveMode === 'true' ? 'live' : 'bad');
+    document.getElementById('home250').textContent = s.rx250 + ' (miss=' + s.twaiMiss + ' err=' + s.twaiErr + ' ovf=' + s.rxOverflows + ')';
+    document.getElementById('home250').className = 'badge ' + (s.rx250 > 0 ? 'ok' : 'bad');
+    document.getElementById('home500').textContent = (s.rx500||0) + ' / ' + (s.tx500||0);
+    document.getElementById('home500').className = 'badge ' + ((s.rx500||0) > 0 ? 'ok' : 'bad');
+    document.getElementById('homeErr').textContent = s.errTotal + (s.errRep > 1 ? ' (x' + s.errRep + ')' : '');
+  } catch(e){}
+}
+setInterval(refresh, 1000);
+refresh();
+</script>
+</body>
+</html>
