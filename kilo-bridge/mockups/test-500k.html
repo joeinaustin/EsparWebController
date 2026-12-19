@@ -57,7 +57,14 @@
 <div class="card">
   <h3>Test Buttons (500k CAN)</h3>
   <p id="testButtonsDesc500k" style="font-size:13px;color:#d1d5db;margin:6px 0 12px">Bridge is IDLE. Test buttons are enabled.</p>
-  <div id="testControls500k" style="display:flex;flex-wrap:wrap;gap:12px"></div>
+  <div id="testControls500k" style="display:flex;flex-wrap:wrap;gap:12px">
+    <button class="btn-pri" onclick="act('hb500')">Ping 1x 0x60D Heartbeat (500k TWAI)</button>
+    <button class="btn-sec" onclick="act('wake500')">Send 1x Safe OFF Probe (500k TWAI)</button>
+    <button class="btn-warn" onclick="act('test_off')">Test OFF — Cancels All Tests</button>
+    <button class="btn-red" onclick="act('test_heat')">Test Live HEAT (500k TWAI)</button>
+    <button class="btn-sec" onclick="act('temp-only-bridge')">Temp-Only Bridge (250k ambient -> 500k)</button>
+    <button class="btn-sec" onclick="act('listen250k')">Listen 250k (MCP2515 - RX Only)</button>
+  </div>
 </div>
 
 <div class="card">
