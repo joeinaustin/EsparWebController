@@ -1111,40 +1111,90 @@ See `fireflybridge/HANDOFF_FIREFLY_TWAI.md` and
 
 ## In-progress Firefly bridge serial/UI work (DO NOT FLASH AS-IS)
 
-Work was in progress on `fireflybridge_twai_web/fireflybridge_twai_web.ino`
-when the session moved computers. **That in-progress version was reverted; the
-committed file is the last known-good (previous 2026-12-17) version.** The
-attempted changes, which did not compile cleanly and are NOT pushed, were:
+Work on `fireflybridge_twai_web/fireflybridge_twai_web.ino` is committed and pushed
+to GitHub (`main`, commit `2125852`). **NOT yet flashed or hardware-tested.** No
+ESP32 Arduino toolchain is installed on this machine — only AVR g++ — so the
+`.ino` cannot be compiled here. Flash to ESP32-C3 and test on hardware before
+relying on these changes.
 
-1. **Serial command interface** (planned, not merged): newline commands on the
-   USB serial port mapping to web actions — `HELP`, `STATUS`, `GO LIVE`/
-   `GOLIVE`, `PAUSE`/`STOP`, `HB500`, `WAKE500`, `TEST OFF`, `TEST HEAT [F]`,
-   `TEST COOL ON/OFF`, `LISTEN250K`, `NEXT`, `PREV`, `DUMP`, `SIM COOL ON/OFF`.
-2. **Per-bus last-packet tracking** (planned, not merged): `g_500kLastTxMs`,
-   `g_250kLastTxMs`, plus last Firefly command (`0x1FFE2`) and last heater
-   command (`0x54`) capture, to drive a `/bridge` status page.
-3. **`/bridge` English status page** (planned, not merged): plain-language
-   heater state, last Firefly command decoded, last command sent to the heater,
-   and what the bridge is waiting for (rate limit, setpoint settle, OFF dwell,
-   staleness failsafes). A `Status` button was to link to it.
-4. **Phase-change logging** (planned, not merged): log `GO LIVE`/`PAUSED` with
-   source (web vs serial) and timestamp to diagnose the observed auto-pause
-   during a GO LIVE test.
+### How to build (when ESP32 toolchain is available)
 
-**Build breakage encountered:** edits around the anonymous `namespace { ... }`
-block and a duplicated `handleActionWeb` body caused ambiguous/overloaded
-errors and orphaned function bodies. The fix path is to re-apply the changes
-carefully inside the single anonymous namespace (lines ~41–1588) and ensure
-`handleActionWeb`, `handleAction(cmd, source)`, and `handleBridgeStatus` are
-all declared/defined exactly once, with `handleBridgeStatus` computing its own
-`twaiMiss`/`twaiErr` (they are locals in `handleStatus`, not globals). A
-separate `fireflybridge/fireflybridge_twai_web/platformio.ini` was added so the
-sketch builds standalone (`build_src_filter = +<*> -<tests/>`, env
-`esp32c3_fireflybridge_twai_web`); it is not yet verified to build.
+No `platformio.ini` or `arduino-cli` config exists in this checkout for this sketch.
+The sketch is a standard Arduino `.ino` in `fireflybridge/fireflybridge_twai_web/`.
+Open it in Arduino IDE or add it as a PlatformIO project. The key dependency is
+`heater_control_core.h` in the same folder — do not separate them.
 
-**Known live issue from the last flashed build:** during a GO LIVE test the
-bridge exited LIVE by itself and returned to passive listen (serial showed
-`[UI] Paused. Returned to passive listen (zero TX).`). Cause not yet
-determined; the phase-change logging above is meant to capture it next time.
-Also observed: 500k RX stayed at 0 while 250k RX increased, and one
-`MCP2515 error flags 0x40` (RX0 overflow).
+### USB Serial interface (115200 baud, newline-terminated, case-insensitive)
+
+**Debug mode defaults to ON** until final release. Serial commands require debug
+mode ON, EXCEPT `DEBUG` and `HELP` which always work.
+
+**How to use:**
+1. Open Serial Monitor at 115200 baud on the ESP32's USB CDC port.
+2. Type a command and press Enter (newline-terminated).
+3. Every command replies with `[SERIAL] ...` confirmation plus `ok=1` or `ok=0`.
+4. Type `DEBUG ON` to enable serial commands (already on by default), `DEBUG OFF` to disable.
+5. Type `HELP` to print the full command list.
+
+**Command reference:**
+
+| Command | Action |
+|---------|--------|
+| `DEBUG ON/OFF` | Toggle serial debug mode (default ON until final release) |
+| `DEBUG` (no arg) | Print current debug mode state |
+| `HELP` | Print all available commands |
+| `STATUS` | Full bridge status (phase, live mode, counts, errors) |
+| `GO LIVE` / `GOLIVE` | Activate continuous bridge TX (skip tests) |
+| `PAUSE` / `STOP` | Return to passive listen; issue OFF if heater running |
+| `HB500` | Send 1x 0x60D heartbeat on 500k CAN |
+| `WAKE500` | Send 1x safe OFF probe on 500k CAN |
+| `TEST OFF` | Send heater OFF command; cancels all tests |
+| `TEST HEAT [F]` | Send HEAT at current Firefly setpoint (or [F] if given) |
+| `TEST COOL ON` | Enable simulated AC cooling (forces heater OFF) |
+| `TEST COOL OFF` | Disable simulated AC cooling |
+| `LISTEN250K` | Report latest 250k TWAI frames |
+| `NEXT` | Advance one commissioning step |
+| `PREV` | Move back one commissioning step |
+| `DUMP` | Print full state dump |
+| `SIM COOL ON` / `SIM COOL OFF` | Toggle simulated cooling override |
+
+**Web API uses the same handler:** `POST /api/action?cmd=...` from any page calls `processBridgeCmd(cmd, "web")` — serial calls `processBridgeCmd(cmd, "serial")`.
+
+### Serial gating behavior
+
+- `DEBUG ON` / `DEBUG OFF` and `HELP` always work, even when debug mode is OFF.
+- All other serial commands are rejected unless `g_debugMode == true`.
+- Commands that transmit CAN (GO LIVE, PAUSE, HB500, WAKE500, TEST OFF, TEST HEAT) are further gated by `g_liveMode` where applicable — zero TX until GO LIVE is active.
+
+### Web UI pages and navigation
+
+**Navigable pages:** `/` (Home), `/bridge`, `/test-500k`, `/test-250k`, `/settings`
+
+**Rules:**
+- Every page links back to Home (`/`).
+- Sub-pages have Home + Back buttons only. No cross-links between test pages and bridge.
+- Test buttons live ONLY on `/test-500k` and `/test-250k`. None on `/bridge`.
+- `/bridge` shows two status boxes: Heater Status (500k MCP2515) and Firefly Status (250k TWAI), each listing all known values for that entity, plus Live Telemetry, Commissioning Step, and Recent TX/RX Frames.
+- `/debug` (Serial Debug) is the **only orphan page** — not linked from any nav. It reflects debug state but commands are sent via USB Serial Monitor, not this page.
+- `/api/` endpoints (`/api/status`, `/api/settings`, `/api/action`) are backend JSON APIs called by JavaScript `fetch()`, not navigable pages.
+
+### Web UI access
+
+- SoftAP SSID: `EsparFireflyBridge` | Password: `abcdefgh` | URL: `http://192.168.4.1`
+- Settings page: `http://192.168.4.1/settings` — change AP SSID/password; saved to ESP32 NVS (`Preferences`) so they persist across reboots.
+- Changing AP disconnects the page; reconnect to the new SSID and reload.
+- Optional STA Wi-Fi credentials: `BRIDGE_STA_SSID` / `BRIDGE_STA_PASS` environment defines.
+- TX power capped at `WIFI_POWER_15dBm` for ESP32-C3 SuperMini power stability.
+
+### Hardware pin map
+
+- MCP2515 (500k heater bus): CS=10, INT=1, SCK=4, MISO=5, MOSI=6
+- Internal TWAI (250k Firefly bus, listen-only): TX=7, RX=3 (SN65HVD230 transceiver)
+
+### Known issues / not yet verified
+
+- Build not verified — no ESP32 Arduino toolchain on this machine.
+- Not flashed to hardware.
+- Last observed issue from previous build: bridge exited LIVE during GO LIVE test (serial showed `[UI] Paused. Returned to passive listen (zero TX).`). Cause undetermined.
+- Previously observed: 500k RX stayed at 0 while 250k RX increased; one `MCP2515 error flags 0x40` (RX0 overflow).
+
