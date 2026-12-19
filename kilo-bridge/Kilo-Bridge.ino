@@ -10,12 +10,12 @@
 #include <mcp2515.h>
 
 // Forward declarations for PROGMEM HTML pages (defined near end of file)
-const char HOME_HTML[] PROGMEM;
-const char BRIDGE_HTML[] PROGMEM;
-const char DEBUG_HTML[] PROGMEM;
-const char TEST_250K_HTML[] PROGMEM;
-const char TEST_500K_HTML[] PROGMEM;
-const char SETTINGS_HTML[] PROGMEM;
+extern const char HOME_HTML[] PROGMEM;
+extern const char BRIDGE_HTML[] PROGMEM;
+extern const char DEBUG_HTML[] PROGMEM;
+extern const char TEST_250K_HTML[] PROGMEM;
+extern const char TEST_500K_HTML[] PROGMEM;
+extern const char SETTINGS_HTML[] PROGMEM;
 
 // ============================================================================
 // Kilo-Bridge — ESP32-C3 + MCP2515 (250k Firefly listen-only) + TWAI (500k heater)
@@ -482,7 +482,7 @@ void receiveHeaterFrames() {
     count++;
     uint32_t id = rxMsg.identifier;
     uint32_t now = millis();
-    if ((rxMsg.flags & TWAI_MSG_FLAG_DTR) != 0) continue; // skip remote frames just in case
+    if ((rxMsg.flags & TWAI_MSG_FLAG_RTR) != 0) continue; // skip remote frames just in case
     if (id == 0x625) last_alive_ms = now;            // heater alive
     if (id == 0x2C4) decodeHeaterStatus(rxMsg);       // heater status
     if (id == 0x2C4 || id == 0x625) {
