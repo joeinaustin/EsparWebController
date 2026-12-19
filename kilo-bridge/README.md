@@ -49,4 +49,5 @@ Forwards 250k Firefly ambient temp (from MCP2515) to 500k heater room bytes in a
 
 ## Git
 
-Repo initialized locally at commit `5938e0a`. No GitHub remote configured yet.
+Committed to `EsparWebController/kilo-bridge/` at GitHub `joeinaustin/EsparWebController`, branch `main`.
+Standalone copy also at `C:\Users\temp\Documents\Arduino\Kilo-Bridge\`.
