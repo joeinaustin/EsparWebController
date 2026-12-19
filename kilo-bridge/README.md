@@ -7,7 +7,7 @@ ESP32-C3 + MCP2515 (250k Firefly, listen-only) + TWAI (500k heater, normal mode 
 **All Kilo/Arduino projects live in `C:\Users\temp\Documents\Arduino\`** — never outside this directory.  
 Kilo-Bridge path: `C:\Users\temp\Documents\Arduino\EsparWebController\kilo-bridge\`
 
-Arduino IDE standard layout: `Kilo-Bridge.ino` at project root, HTML pages alongside, mockups in `mockups/`.
+Arduino IDE standard layout: `Kilo-Bridge.ino` at project root, HTML pages alongside, static mockups in `mockups/` (ignored by Arduino IDE).
 
 ## Architecture
 
