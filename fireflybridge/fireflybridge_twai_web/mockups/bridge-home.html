@@ -26,7 +26,7 @@
   <p>Main landing page. Status summary and links to every sub-page.</p>
 </div>
 
-<div class="status-row" id="homeStatus">
+<div class="status-row">
   <div class="grid">
     <div class="kv"><b>Phase</b><span id="homePhase" class="badge warn">-</span></div>
     <div class="kv"><b>Bridge TX</b><span id="homeTx" class="badge bad">IDLE</span></div>
@@ -39,26 +39,28 @@
 <div class="card">
   <h3>Bridge Commissioning UI</h3>
   <p>Main control page: GO LIVE / STOP LIVE, telemetry, commissioning steps, recent TX/RX frames (500k MCP2515). No test buttons here.</p>
-  <button class="btn-pri" onclick="location.href='/bridge'">Open Bridge UI</button>
+  <button class="btn-pri" onclick="location.href='bridge.html'">Open Bridge UI</button>
 </div>
 
 <div class="card">
   <h3>500k Heater CAN Test</h3>
   <p>Test buttons send a single frame on the 500k MCP2515 bus. Disabled when LIVE BRIDGE is active.</p>
-  <button class="btn-sec" onclick="location.href='/test-500k'">Open 500k Test Page</button>
+  <button class="btn-sec" onclick="location.href='test-500k.html'">Open 500k Test Page</button>
 </div>
 
 <div class="card">
   <h3>250k Firefly CAN Test</h3>
   <p>Listen-only page showing primary Firefly frame status. No TX possible on 250k bus.</p>
-  <button class="btn-sec" onclick="location.href='/test-250k'">Open 250k Test Page</button>
+  <button class="btn-sec" onclick="location.href='test-250k.html'">Open 250k Test Page</button>
 </div>
 
 <div class="card">
   <h3>Access Point Settings</h3>
   <p>Change Wi-Fi AP name (SSID) and password. Saved in ESP32 NVS.</p>
-  <button class="btn-sec" onclick="location.href='/settings'">Open Settings</button>
+  <button class="btn-sec" onclick="location.href='settings.html'">Open Settings</button>
 </div>
+
+<div class="mock" style="margin-top:24px;color:#6b7280;font-size:12px">Preview mode — click between pages to simulate navigation. Flash the sketch and open http://192.168.4.1/ for live data.</div>
 
 </body>
 </html>

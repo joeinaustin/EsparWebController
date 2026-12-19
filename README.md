@@ -169,7 +169,8 @@ requires `g_liveMode` AND `can_ready`.
 
 ### Web UI Layout
 
-All pages link back to Home (`/`). No page is orphaned.
+All pages link back to Home (`/`). The only orphan page is `/debug` (hidden,
+documented in notes only). All other pages are linked from nav rows.
 
 1. **Home (`/`)** — Landing page with single-row overall status (Phase, Bridge TX,
    250k RX/TX, 500k RX/TX, Errors) and large buttons to open Bridge UI, Settings,

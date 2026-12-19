@@ -71,10 +71,13 @@ Transmission stops when:
 
 ### Serial Command Interface
 GO LIVE and all test commands are also available via USB serial (115200 baud,
-newline-terminated, case-insensitive):
+newline-terminated, case-insensitive). Debug mode defaults to ON until final
+release; serial commands are accepted when debug mode is ON. Toggle with `DEBUG
+ON/OFF` or visit the hidden `/debug` page.
 
 | Command | Action |
 |---------|--------|
+| `DEBUG ON/OFF` | Toggle serial debug mode (default ON until final release) |
 | `HELP` | Print available commands |
 | `STATUS` | Print bridge status (phase, live mode, counts, errors) |
 | `GO LIVE` / `GOLIVE` | Activate continuous bridge TX (skip tests) |
@@ -94,22 +97,34 @@ newline-terminated, case-insensitive):
 Each command prints `[SERIAL] ...` confirmation and `ok=1/0` result. Web UI
 (`/api/action?cmd=...`) uses the same command handler.
 
+**Debug page (hidden orphan — documented in notes only):** `/debug` is the only
+page not linked from any nav. It is a placeholder UI that reflects serial debug
+state; actual serial commands must be sent via USB Serial Monitor. Not listed in
+the Web UI Layout section because it is intentionally unlinked.
+
 ### Web UI Layout
-All pages link back to Home (`/`). No page is orphaned.
+All pages link back to Home (`/`). The only orphan page is `/debug` (hidden,
+documented above). All other pages are linked from nav rows.
 
 1. **Home (`/`)** — Landing page with single-row overall status (Phase, Bridge TX,
    250k RX/TX, 500k RX/TX, Errors) and large buttons to open Bridge UI, Settings,
    500k Test Page, and 250k Test Page.
 2. **Bridge UI (`/bridge`)** — Main control page:
    - Sticky top bar — Phase badge, 250k/500k RX counts, GO LIVE / STOP LIVE
-     toggle, Home link, Settings link
+     toggle, Home link, Back link
+   - **Heater Status (500k MCP2515) box** — Phase, Mode, Setpoint, State,
+     Fault, Cooling Active, Sim Cooling, Settle Remaining, 500k RX/TX,
+     Failed TX, Last 500k ID, TWAI Miss/Err
+   - **Firefly Status (250k TWAI Listen-Only) box** — Mode, Setpoint,
+     Ambient Temp, Ambient Fresh, Mode/Setpoint/Ambient Last Updated,
+     Last 250k Frame, 250k RX Count, TWAI Miss/Err
    - Live Telemetry card — 250k Firefly RX, 500k Heater RX/TX, Firefly command,
      ambient temp, heater core state, settle/cool status
-   - Test Controls card — Test buttons disabled when bridge is LIVE
    - Commissioning Step card — Current step title and description (informational only)
    - Recent 250k Firefly Frames card — TWAI listen-only frames decoded with DGN
    - Sent Test / Control Frames card — TX frames sent via MCP2515 (heartbeats, OFF, HEAT probes)
    - Status badge shows "LIVE BRIDGE" or "IDLE" in the top bar.
+   - No test buttons on this page — test buttons live only on /test-500k and /test-250k.
 3. **Settings (`/settings`)** — Change Wi-Fi AP name (SSID) and password.
    Saved in ESP32 NVS (`Preferences`) so they persist across reboots.
    Home link at top. Changing AP disconnects the page; reconnect to the new SSID

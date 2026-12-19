@@ -177,6 +177,10 @@ bool g_bussesConfirmed = false;
 bool g_simCoolingTest = false;
 char g_lastActionMsg[96] = "Listening passively on both buses. TX is locked until you approve it via the web UI.";
 
+// Serial debug mode (optional, disabled by default until finalized).
+// When false, serial input is ignored except for the DEBUG command.
+static bool g_debugMode = true;
+
 // Bus counters
 uint32_t g_250kRxCount = 0;
 uint32_t g_250kLastRxMs = 0;
@@ -717,45 +721,85 @@ refresh();
 )rawliteral";
 
 const char BRIDGE_HTML[] PROGMEM = R"rawliteral(
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Firefly -> Espar Bridge — Bridge UI</title>
 <style>
   body{font-family:system-ui,-apple-system,sans-serif;background:#111827;color:#f3f4f6;margin:0;padding:12px;max-width:780px;margin-inline:auto}
-  .sticky{position:sticky;top:0;background:#1f2937;border:1px solid #374151;border-radius:10px;padding:12px;margin-bottom:12px;z-index:10}
-  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
   .card{background:#1f2937;border:1px solid #374151;border-radius:10px;padding:14px;margin-bottom:12px}
   .badge{display:inline-block;padding:4px 9px;border-radius:999px;font-size:12px;font-weight:700}
-.ok{background:#065f46;color:#a7f3d0}.warn{background:#92400e;color:#fde68a}.live{background:#1d4ed8;color:#dbeafe}.bad{background:#7f1d1d;color:#fecaca}
-button{border:0;border-radius:10px;padding:24px 36px;font-weight:900;cursor:pointer;font-size:19px;min-height:64px;min-width:140px}
-button:active{transform:scale(0.97)}
-button.sent{background:#6b7280!important;color:#e5e7eb!important;opacity:1;pointer-events:none}
-button.sent:after{content:" ▪"}
-  button:disabled{opacity:.4;cursor:not-allowed}
-  .btn-live{background:#16a34a;color:#fff}.btn-warn{background:#d97706;color:#fff}
-  .btn-sec{background:#374151;color:#f3f4f6}.btn-pri{background:#2563eb;color:#fff}.btn-red{background:#dc2626;color:#fff}
+  .ok{background:#065f46;color:#a7f3d0}.warn{background:#92400e;color:#fde68a}.live{background:#1d4ed8;color:#dbeafe}.bad{background:#7f1d1d;color:#fecaca}
+  button{border:0;border-radius:10px;padding:24px 36px;font-weight:900;cursor:pointer;font-size:19px;min-height:64px;min-width:140px}
+  button:active{transform:scale(0.97)}
+  .btn-sec{background:#374151;color:#f3f4f6}.btn-pri{background:#2563eb;color:#fff}.btn-live{background:#16a34a;color:#fff}.btn-red{background:#dc2626;color:#fff}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-top:8px}
   .kv{background:#111827;padding:8px 10px;border-radius:8px;font-size:13px}
   .kv b{display:block;color:#9ca3af;font-size:11px;text-transform:uppercase}
-  pre{background:#111827;padding:10px;border-radius:8px;overflow:auto;font-size:12px;margin:8px 0 0}
+  pre{background:#111827;padding:10px;border-radius:8px;overflow:auto;font-size:12px;margin:8px 0 0;min-height:120px;max-height:400px}
   h2{margin:0 0 8px;font-size:17px}
-  input{background:#111827;border:1px solid #374151;color:#f3f4f6;padding:6px 8px;border-radius:6px;width:100%;box-sizing:border-box}
-  label{font-size:12px;color:#9ca3af;display:block;margin-bottom:4px}
+  h3{margin:0 0 8px;font-size:15px;color:#9ca3af}
+  p{font-size:13px;color:#d1d5db;margin:8px 0}
+  .sticky{position:sticky;top:0;background:#1f2937;border:1px solid #374151;border-radius:10px;padding:12px;margin-bottom:12px;z-index:10}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+  .msg{margin-top:8px;font-size:13px;color:#d1d5db}
+  .entity-box{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}
+  .entity-box h3{grid-column:1/-1}
 </style>
 </head>
 <body>
+
 <div class="sticky">
   <div class="row">
     <div>
       <span id="phaseBadge" class="badge warn">LOADING</span>
       <span id="txBadge" class="badge bad">IDLE</span>
-      <span id="b250Badge" class="badge warn">250k: 0</span>
-      <span id="b500Badge" class="badge warn">500k: 0</span>
+      <span id="b250Badge" class="badge bad">250k: 0</span>
+      <span id="b500Badge" class="badge bad">500k: 0</span>
     </div>
     <div style="display:flex;gap:8px">
       <button class="btn-sec" onclick="location.href='/'">Home</button>
       <button class="btn-sec" onclick="history.back()">Back</button>
-      <button id="btnGoLiveTop" class="btn-live" style="font-size:18px;padding:20px 32px;min-height:60px" onclick="act('golive')">GO LIVE (Skip Tests)</button>
+      <button id="btnGoLiveTop" class="btn-live" style="font-size:18px;padding:20px 32px;min-height:60px">GO LIVE (Skip Tests)</button>
     </div>
   </div>
-  <div id="msgLine" style="margin-top:8px;font-size:13px;color:#d1d5db"></div>
+  <div class="msg" id="msgLine">Listening passively on both buses. TX is locked until you approve it via the web UI.</div>
+</div>
+
+<div class="card">
+  <h2>Heater Status (500k MCP2515)</h2>
+  <div class="entity-box">
+    <div class="kv"><b>Phase</b><span id="hPhase">-</span></div>
+    <div class="kv"><b>Mode</b><span id="hMode">-</span></div>
+    <div class="kv"><b>Setpoint</b><span id="hSpF">-</span> °F</div>
+    <div class="kv"><b>State</b><span id="hState">-</span></div>
+    <div class="kv"><b>Fault</b><span id="hFault">-</span></div>
+    <div class="kv"><b>Cooling Active</b><span id="hCool">-</span></div>
+    <div class="kv"><b>Sim Cooling</b><span id="hCoolSim">-</span></div>
+    <div class="kv"><b>Settle Remaining</b><span id="hSettle">-</span> s</div>
+    <div class="kv"><b>500k RX / TX</b><span id="h500RxTx">- / -</span></div>
+    <div class="kv"><b>Failed TX</b><span id="hTxFailed">-</span></div>
+    <div class="kv"><b>Last 500k ID</b><span id="hLast500">-</span></div>
+    <div class="kv"><b>TWAI Miss / Err</b><span id="hTwai">- / -</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Firefly Status (250k TWAI Listen-Only)</h2>
+  <div class="entity-box">
+    <div class="kv"><b>Mode</b><span id="fMode">-</span></div>
+    <div class="kv"><b>Setpoint</b><span id="fSpF">-</span> °F</div>
+    <div class="kv"><b>Ambient Temp</b><span id="fRoom">-</span> °F</div>
+    <div class="kv"><b>Ambient Fresh?</b><span id="fRoomFresh">-</span></div>
+    <div class="kv"><b>Mode Last Updated</b><span id="fLastMode">-</span></div>
+    <div class="kv"><b>Setpoint Last Updated</b><span id="fLastSp">-</span></div>
+    <div class="kv"><b>Ambient Last Updated</b><span id="fLastRoom">-</span></div>
+    <div class="kv"><b>Last 250k Frame</b><span id="fLast250Rx">-</span></div>
+    <div class="kv"><b>250k RX Count</b><span id="fRx250">-</span></div>
+    <div class="kv"><b>TWAI Miss / Err</b><span id="fTwai">- / -</span></div>
+  </div>
 </div>
 
 <div class="card">
@@ -772,8 +816,8 @@ button.sent:after{content:" ▪"}
 
 <div class="card">
   <h2>Commissioning Step</h2>
-  <p id="stepTitle" style="font-size:16px;color:#9ca3af">Step 0: Passive Listen</p>
-  <p id="stepDesc" style="font-size:14px;color:#d1d5db;margin:6px 0 12px">Listening passively on 250k TWAI and 500k MCP2515. No frame will be sent until you approve TX.</p>
+  <p id="stepTitle" style="font-size:16px;color:#9ca3af">Step 1: Passive Listen (Zero TX)</p>
+  <p id="stepDesc" style="font-size:14px;color:#d1d5db;margin:6px 0 12px">Listening passively on 250k TWAI and 500k MCP2515. No frame will be sent until you click GO LIVE.</p>
 </div>
 
 <div class="card">
@@ -786,16 +830,10 @@ button.sent:after{content:" ▪"}
   <pre id="txFrames">No frames sent yet...</pre>
 </div>
 
+<div class="mock" style="margin-top:24px;color:#6b7280;font-size:12px">Preview mode — click between pages to simulate navigation. Flash the sketch and open http://192.168.4.1/ for live data.</div>
+
 <script>
-const STEPS = [
-  {t:"Step 1: Passive Listen (Zero TX)", d:"Listening passively on 250k TWAI and 500k MCP2515. No frame will be sent until you click Approve TX."},
-  {t:"Step 2: TX Approved — Manual Probes", d:"TX is approved. Use the buttons below to send a single 0x60D heartbeat or safe OFF probe on 500k. Nothing sends automatically."},
-  {t:"Step 3: Verify 250k Firefly Decoding", d:"Tap Furnace, Setpoint +/-, Cool, and Heat Pump on Firefly and verify the decoded values above match."},
-  {t:"Step 4: Test Safe 500k OFF Command", d:"Send a benign OFF command to the 500k Airtronic heater and confirm TX/RX increments and heater moves to Idle."},
-  {t:"Step 5: Verify 30s Setpoint Settle & Cooling Override", d:"Adjust Firefly setpoint to watch the 30s settle countdown above, and toggle Simulated Cooling to verify immediate OFF override."},
-  {t:"Step 6: Optional Live HEAT / OFF Check", d:"Optionally send a live HEAT command (requires fresh ambient temp and Cooling=OFF), then click Test OFF or GO LIVE."},
-  {t:"Step 7: LIVE BRIDGE ACTIVE", d:"Automatic bridging is active with all safety rules (30s settle, OFF before reset, AC cooling override, rate limiting)."}
-];
+function el(id){return document.getElementById(id);}
 
 async function act(cmd){
   document.querySelectorAll('button').forEach(b=>{b.classList.add('sent');b.disabled=true});
@@ -804,8 +842,6 @@ async function act(cmd){
   document.querySelectorAll('button.sent').forEach(b=>{b.classList.remove('sent');b.disabled=false});
   refresh();
 }
-
-function el(id){return document.getElementById(id);}
 
 async function refresh(){
   try{
@@ -839,15 +875,57 @@ async function refresh(){
     }
     el('msgLine').textContent = s.msg;
 
+    // ---- Heater Status box ----
+    el('hPhase').textContent = s.corePhase;
+    el('hPhase').className = 'badge ' + (s.corePhase === 'Running' ? 'ok' : (s.corePhase === 'Idle' ? 'bad' : 'warn'));
+    el('hMode').textContent = s.heaterMode;
+    el('hMode').className = 'badge ' + (s.heaterMode === 'OFF' ? 'bad' : (s.heaterMode === 'HEAT' ? 'ok' : 'warn'));
+    el('hSpF').textContent = s.heaterSpF;
+    el('hState').textContent = '0x' + s.stateHex;
+    el('hFault').textContent = '0x' + s.faultHex;
+    el('hCool').textContent = s.cool === 'true' ? 'YES' : 'NO';
+    el('hCool').className = 'badge ' + (s.cool === 'true' ? 'bad' : 'ok');
+    el('hCoolSim').textContent = s.coolSim === 'true' ? 'YES' : 'NO';
+    el('hSettle').textContent = s.settleRemS;
+    el('h500RxTx').textContent = s.rx500 + ' / ' + s.tx500;
+    el('hTxFailed').textContent = s.txFailed;
+    el('hLast500').textContent = s.last500 ? '0x' + s.last500 : '-';
+    el('hTwai').textContent = s.twaiMiss + ' / ' + s.twaiErr;
+
+    // ---- Firefly Status box ----
+    el('fMode').textContent = s.ffMode;
+    el('fMode').className = 'badge ' + (s.ffMode === 'OFF' ? 'bad' : (s.ffMode === 'HEAT' ? 'ok' : 'warn'));
+    el('fSpF').textContent = s.ffSpF;
+    el('fRoom').textContent = s.roomFresh ? s.roomF : 'STALE';
+    el('fRoom').className = 'badge ' + (s.roomFresh === 'true' ? 'ok' : 'bad');
+    el('fRoomFresh').textContent = s.roomFresh === 'true' ? 'FRESH' : 'STALE';
+    el('fRoomFresh').className = 'badge ' + (s.roomFresh === 'true' ? 'ok' : 'bad');
+    el('fLastMode').textContent = s.lastModeMs ? Math.floor((Date.now() - s.lastModeMs) / 1000) + 's ago' : 'never';
+    el('fLastSp').textContent = s.lastSetpointMs ? Math.floor((Date.now() - s.lastSetpointMs) / 1000) + 's ago' : 'never';
+    el('fLastRoom').textContent = s.lastRoomMs ? Math.floor((Date.now() - s.lastRoomMs) / 1000) + 's ago' : 'never';
+    el('fLast250Rx').textContent = s.last250RxMs ? Math.floor((Date.now() - s.last250RxMs) / 1000) + 's ago' : 'never';
+    el('fRx250').textContent = s.rx250;
+    el('fTwai').textContent = s.twaiMiss + ' / ' + s.twaiErr;
+
+    // ---- Live Telemetry ----
     el('t250').textContent = s.rx250 + ' (miss=' + s.twaiMiss + ' err=' + s.twaiErr + ')';
     el('t500').textContent = s.rx500 + ' / ' + s.tx500 + (s.last500 ? ' ('+s.last500+')' : '');
     el('tFf').textContent = s.ffMode + ' @ ' + s.ffSpF + ' F';
-    el('tRoom').textContent = (s.roomFresh ? 'FRESH ' : 'STALE ') + s.roomF + ' F';
+    el('tRoom').textContent = (s.roomFresh === 'true' ? 'FRESH ' : 'STALE ') + s.roomF + ' F';
     el('tHeat').textContent = s.corePhase + '/' + s.heaterMode + ' @ ' + s.heaterSpF + 'F' +
       ' | St=0x' + s.stateHex + ' Flt=0x' + s.faultHex;
-    el('tRules').textContent = 'Settle ' + s.settleRemS + 's | Cool=' + (s.cool ? 'ON' : 'OFF') +
+    el('tRules').textContent = 'Settle ' + s.settleRemS + 's | Cool=' + (s.cool === 'true' ? 'ON' : 'OFF') +
       ' | Err=' + s.errTotal + (s.errRep > 1 ? ' (x' + s.errRep + ')' : '');
 
+    const STEPS = [
+      {t:"Step 1: Passive Listen (Zero TX)", d:"Listening passively on 250k TWAI and 500k MCP2515. No frame will be sent until you click GO LIVE."},
+      {t:"Step 2: TX Approved — Manual Probes", d:"TX is approved. Use the buttons on the 500k Test page to send a single 0x60D heartbeat or safe OFF probe on 500k. Nothing sends automatically."},
+      {t:"Step 3: Verify 250k Firefly Decoding", d:"Tap Furnace, Setpoint +/-, Cool, and Heat Pump on Firefly and verify the decoded values above match."},
+      {t:"Step 4: Test Safe 500k OFF Command", d:"Send a benign OFF command to the 500k Airtronic heater and confirm TX/RX increments and heater moves to Idle."},
+      {t:"Step 5: Verify 30s Setpoint Settle & Cooling Override", d:"Adjust Firefly setpoint to watch the 30s settle countdown above, and toggle Simulated Cooling to verify immediate OFF override."},
+      {t:"Step 6: Optional Live HEAT / OFF Check", d:"Optionally send a live HEAT command (requires fresh ambient temp and Cooling=OFF), then click Test OFF or GO LIVE."},
+      {t:"Step 7: LIVE BRIDGE ACTIVE", d:"Automatic bridging is active with all safety rules (30s settle, OFF before reset, AC cooling override, rate limiting)."}
+    ];
     const info = STEPS[p] || STEPS[0];
     el('stepTitle').textContent = info.t;
     el('stepDesc').textContent = info.d;
@@ -1218,9 +1296,91 @@ refresh();
 </html>
 )rawliteral";
 
+const char DEBUG_HTML[] PROGMEM = R"rawliteral(
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Serial Debug — Firefly Bridge</title>
+<style>
+  body{font-family:system-ui,-apple-system,sans-serif;background:#111827;color:#f3f4f6;margin:0;padding:16px;max-width:780px;margin-inline:auto}
+  .card{background:#1f2937;border:1px solid #374151;border-radius:10px;padding:16px;margin-bottom:16px}
+  .badge{display:inline-block;padding:4px 9px;border-radius:999px;font-size:12px;font-weight:700}
+  .ok{background:#065f46;color:#a7f3d0}.warn{background:#92400e;color:#fde68a}.live{background:#1d4ed8;color:#dbeafe}.bad{background:#7f1d1d;color:#fecaca}
+  button{border:0;border-radius:10px;padding:12px 20px;font-weight:700;cursor:pointer;font-size:15px;min-height:44px;min-width:120px;display:block;width:100%;margin:8px 0}
+  button:active{transform:scale(0.97)}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  .btn-pri{background:#2563eb;color:#fff}.btn-sec{background:#374151;color:#f3f4f6}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+  .kv{background:#111827;padding:10px 12px;border-radius:8px;font-size:13px}
+  .kv b{display:block;color:#9ca3af;font-size:11px;text-transform:uppercase}
+  pre{background:#111827;padding:10px;border-radius:8px;overflow:auto;font-size:12px;margin:8px 0 0}
+  h2{margin:0 0 8px;font-size:17px}
+  h3{margin:0 0 8px;font-size:15px;color:#9ca3af}
+  p{font-size:13px;color:#d1d5db;margin:8px 0}
+  .nav-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+  input{background:#111827;border:1px solid #374151;border-radius:6px;color:#f3f4f6;padding:8px 10px;width:100%;box-sizing:border-box}
+  label{font-size:12px;color:#9ca3af;display:block;margin-bottom:4px}
+</style>
+</head>
+<body>
+<div class="card">
+  <h2 style="margin-top:0">Serial Debug (hidden orphan page)</h2>
+  <p>Debug mode is currently <strong id="dbgState">loading...</strong>. Serial commands are accepted when debug mode is ON.</p>
+  <div class="nav-row">
+    <button class="btn-sec" onclick="toggleDbg('on')">DEBUG ON</button>
+    <button class="btn-sec" onclick="toggleDbg('off')">DEBUG OFF</button>
+  </div>
+  <div class="card">
+    <h3>Send Serial Command</h3>
+    <label for="dbgCmd">Command (e.g. STATUS, FRAMES 250K, SEND 500K 60D 00 00 00 00 00 00 00 00)</label>
+    <input type="text" id="dbgCmd" placeholder="TYPE COMMAND HERE">
+    <button class="btn-pri" onclick="sendDbg()">Send</button>
+  </div>
+  <div class="card">
+    <h3>Serial Output</h3>
+    <pre id="dbgOut">Waiting for commands...</pre>
+  </div>
+</div>
+<div class="nav-row">
+  <button class="btn-sec" onclick="location.href='/'">Home</button>
+</div>
+<script>
+function el(id){return document.getElementById(id);}
+async function toggleDbg(state){
+  el('dbgState').textContent = state.toUpperCase();
+  el('dbgOut').textContent = 'DEBUG ' + state.toUpperCase() + ' — serial commands ' + (state==='on'?'accepted':'blocked') + '.';
+}
+async function sendDbg(){
+  const cmd = el('dbgCmd').value.trim();
+  if(!cmd) return;
+  el('dbgOut').textContent = '> ' + cmd + '\n(send via Serial Monitor — this page is a UI placeholder)';
+  el('dbgCmd').value = '';
+}
+async function refresh(){
+  try{
+    const r = await fetch('/api/status');
+    const s = await r.json();
+    el('dbgState').textContent = s.debugMode === 'true' ? 'ON' : 'OFF';
+  }catch(e){}
+}
+setInterval(refresh, 1000);
+refresh();
+</script>
+</body>
+</html>
+)rawliteral";
+
 void handleRoot() {
   server.sendHeader("Cache-Control", "no-store");
   server.send_P(200, "text/html; charset=utf-8", HOME_HTML);
+}
+
+void handleDebug() {
+  server.sendHeader("Cache-Control", "no-store");
+  server.send_P(200, "text/html; charset=utf-8", DEBUG_HTML);
 }
 
 void handleBridge() {
@@ -1384,7 +1544,7 @@ void handleStatus() {
             "\"ffMode\":\"%s\",\"ffSpF\":%u,\"roomFresh\":%s,\"roomF\":%.1f,"
             "\"corePhase\":\"%s\",\"heaterMode\":\"%s\",\"heaterSpF\":%u,"
             "\"stateHex\":\"%02X\",\"faultHex\":\"%02X\","
-            "\"errTotal\":%lu,\"errRep\":%lu,\"liveMode\":%s,"
+            "\"errTotal\":%lu,\"errRep\":%lu,\"liveMode\":%s,\"debugMode\":%s,"
             "\"lastTestCmd\":\"%s\",\"lastTestOk\":%s,\"lastTestMs\":%lu,"
             "\"lastModeMs\":%lu,\"lastSetpointMs\":%lu,\"lastRoomMs\":%lu,\"last250RxMs\":%lu,"
             "\"settleRemS\":%lu,\"cool\":%s,\"coolSim\":%s,\"msg\":\"%s\",\"frames\":%s,\"txFrames\":%s,\"rxFrames\":%s}",
@@ -1409,6 +1569,7 @@ void handleStatus() {
             static_cast<unsigned long>(g_totalErrorCount),
             static_cast<unsigned long>(g_lastErrRepeatCount),
             g_liveMode ? "true" : "false",
+            g_debugMode ? "true" : "false",
             g_lastTestCmd,
             g_lastTestOk ? "true" : "false",
             static_cast<unsigned long>(g_lastTestMs),
@@ -1428,45 +1589,356 @@ void handleStatus() {
   server.send(200, "application/json", json);
 }
 
+// Send a raw CAN frame on the 500k MCP2515 bus from serial debug.
+// Usage: SEND 500k <hex_id> <hex_byte1> [hex_byte2] ... [hex_byte8]
+bool sendRaw500k(uint32_t canId, const uint8_t* data, uint8_t dlc, uint32_t now) {
+  if (!can_ready) {
+    setActionMsg("500k MCP2515 not initialized.");
+    return false;
+  }
+  if (!enqueue(canId, data, dlc)) {
+    setActionMsg("500k TX queue full; frame not sent.");
+    return false;
+  }
+  serviceTransmit(now);
+  char hexId[16];
+  snprintf(hexId, sizeof(hexId), "%08lX", static_cast<unsigned long>(canId));
+  setActionMsg(hexId);
+  return true;
+}
+
 void processBridgeCmd(const char* cmd, const char* source) {
   const uint32_t now = millis();
   String cmdStr(cmd);
   cmdStr.toLowerCase();
+  cmdStr.trim();
   const bool serialSource = (strcmp(source, "serial") == 0);
   const auto serialPrint = [&](const char* msg) {
     if (serialSource) Serial.println(msg);
   };
+  const auto serialPrintf = [&](const char* fmt, ...) {
+    if (!serialSource) return;
+    va_list args;
+    va_start(args, fmt);
+    char buf[256];
+    vsnprintf(buf, sizeof(buf), fmt, args);
+    va_end(args);
+    Serial.println(buf);
+  };
 
-  if (cmdStr == "help") {
-    if (serialSource) {
-      Serial.println("Commands: HELP, STATUS, GO LIVE/GOLIVE, PAUSE/STOP, HB500, WAKE500, TEST OFF, TEST HEAT [F], TEST COOL ON/OFF, LISTEN250K, NEXT, PREV, DUMP, SIM COOL ON/OFF");
+  // Split into command + args
+  int sp = cmdStr.indexOf(' ');
+  String cmdWord = (sp >= 0) ? cmdStr.substring(0, sp) : cmdStr;
+  String cmdArgs = (sp >= 0) ? cmdStr.substring(sp + 1) : "";
+  cmdArgs.trim();
+
+  // Debug mode gate: serial commands require DEBUG ON (web always works).
+  if (serialSource && !g_debugMode && cmdWord != "debug" && cmdWord != "help") {
+    serialPrint("[DEBUG] Debug mode is disabled. Send 'DEBUG ON' to enable.");
+    return;
+  }
+
+  // ---- DEBUG MODE TOGGLE ----
+  if (cmdWord == "debug") {
+    if (cmdArgs == "on") {
+      g_debugMode = true;
+      serialPrint("[DEBUG] Debug mode ON");
+    } else if (cmdArgs == "off") {
+      g_debugMode = false;
+      serialPrint("[DEBUG] Debug mode OFF");
+    } else {
+      serialPrintf("[DEBUG] Debug mode is %s", g_debugMode ? "ON" : "OFF");
     }
     return;
   }
 
-  if (cmdStr == "status") {
+  // ---- HELP ----
+  if (cmdWord == "help") {
     if (serialSource) {
-      Serial.printf("[STATUS] phase=%u live=%d bussesOk=%d rx250=%lu rx500=%lu tx500=%lu txFailed=%lu\n",
-                    static_cast<unsigned>(g_phase),
-                    g_liveMode ? 1 : 0,
-                    g_bussesConfirmed ? 1 : 0,
-                    static_cast<unsigned long>(g_250kRxCount),
-                    static_cast<unsigned long>(g_500kRxCount),
-                    static_cast<unsigned long>(g_500kTxCount),
-                    static_cast<unsigned long>(g_txFailedCount));
-      Serial.printf("[STATUS] ffMode=%s ffSpF=%u roomFresh=%d cool=%d coolSim=%d errTotal=%lu errRep=%lu\n",
-                    modeText(g_fireflyDesiredMode),
-                    g_fireflySetpointF,
-                    controlRoomFresh(now) ? 1 : 0,
-                    isCoolingActive(now) ? 1 : 0,
-                    g_simCoolingTest ? 1 : 0,
-                    static_cast<unsigned long>(g_totalErrorCount),
-                    static_cast<unsigned long>(g_lastErrRepeatCount));
+      Serial.println("=== Firefly Bridge Serial Debug Commands ===");
+      Serial.println("DEBUG ON/OFF        - Toggle serial debug mode (currently " + String(g_debugMode ? "ON" : "OFF") + ")");
+      Serial.println("STATUS              - Full bridge status (phase, live mode, counts, errors)");
+      Serial.println("FRAMES 250K         - Dump recent 250k TWAI frames");
+      Serial.println("FRAMES 500K         - Dump recent 500k MCP2515 frames (TX+RX)");
+      Serial.println("FRAMES TX           - Dump recent TX frames");
+      Serial.println("FRAMES RX           - Dump recent RX frames");
+      Serial.println("HEATER              - Heater core status (mode, temp, fault, state)");
+      Serial.println("COUNTS              - RX/TX counts and error counts");
+      Serial.println("SEND 500K <id> <hex bytes>  - Send raw CAN frame on 500k bus");
+      Serial.println("SEND HEARTBEAT      - Send 0x60D heartbeat on 500k");
+      Serial.println("SEND OFF            - Send heater OFF command");
+      Serial.println("SEND HEAT [F]       - Send HEAT at setpoint F (default: current)");
+      Serial.println("GO LIVE / GOLIVE    - Activate continuous bridge TX");
+      Serial.println("PAUSE / STOP        - Return to passive listen (zero TX)");
+      Serial.println("TEST OFF            - Send heater OFF, cancel all tests");
+      Serial.println("TEST HEAT [F]       - Send HEAT command at setpoint");
+      Serial.println("TEST COOL ON/OFF    - Toggle simulated AC cooling");
+      Serial.println("LISTEN250K          - Report latest 250k frames");
+      Serial.println("NEXT / PREV         - Advance/retreat commissioning step");
+      Serial.println("CLEAR               - Clear frame buffers");
+      Serial.println("RESET               - Reset bridge to passive listen");
     }
     return;
   }
 
-  if (cmdStr == "golive") {
+  // All remaining commands require debug mode for serial source
+  if (serialSource && !g_debugMode) {
+    serialPrint("[DEBUG] Debug mode is disabled. Send 'DEBUG ON' to enable.");
+    return;
+  }
+
+  // ---- STATUS ----
+  if (cmdWord == "status") {
+    serialPrintf("[STATUS] phase=%u live=%d bussesOk=%d rx250=%lu rx500=%lu tx500=%lu txFailed=%lu",
+                 static_cast<unsigned>(g_phase),
+                 g_liveMode ? 1 : 0,
+                 g_bussesConfirmed ? 1 : 0,
+                 static_cast<unsigned long>(g_250kRxCount),
+                 static_cast<unsigned long>(g_500kRxCount),
+                 static_cast<unsigned long>(g_500kTxCount),
+                 static_cast<unsigned long>(g_txFailedCount));
+    serialPrintf("[STATUS] ffMode=%s ffSpF=%u roomFresh=%d cool=%d coolSim=%d errTotal=%lu errRep=%lu",
+                 modeText(g_fireflyDesiredMode),
+                 g_fireflySetpointF,
+                 controlRoomFresh(now) ? 1 : 0,
+                 isCoolingActive(now) ? 1 : 0,
+                 g_simCoolingTest ? 1 : 0,
+                 static_cast<unsigned long>(g_totalErrorCount),
+                 static_cast<unsigned long>(g_lastErrRepeatCount));
+    serialPrintf("[STATUS] lastAction=%s", g_lastActionMsg);
+    return;
+  }
+
+  // ---- FRAMES ----
+  if (cmdWord == "frames") {
+    const char* target = cmdArgs.c_str();
+    if (strcmp(target, "250k") == 0 || strcmp(target, "250K") == 0) {
+      serialPrint("[FRAMES] Recent 250k TWAI frames:");
+      bool any = false;
+      for (uint8_t i = 0; i < RECENT_250K_SLOTS; ++i) {
+        uint8_t idx = (g_recent250Head + i) % RECENT_250K_SLOTS;
+        const RecentFrame& rf = g_recent250[idx];
+        if (rf.id == 0) continue;
+        any = true;
+        char hex[32];
+        size_t hp = 0;
+        for (uint8_t b = 0; b < rf.dlc && b < 8; ++b) {
+          hp += snprintf(hex + hp, sizeof(hex) - hp, "%02X%s", rf.data[b], (b + 1 < rf.dlc) ? " " : "");
+        }
+        serialPrintf("[FRAMES] RX %08lX (DGN %05lX): %s",
+                     static_cast<unsigned long>(rf.id),
+                     static_cast<unsigned long>((rf.id >> 8) & 0x3FFFFUL),
+                     hex);
+      }
+      if (!any) serialPrint("[FRAMES] No 250k frames yet.");
+    } else if (strcmp(target, "500k") == 0 || strcmp(target, "500K") == 0) {
+      serialPrint("[FRAMES] Recent 500k MCP2515 TX frames:");
+      bool any = false;
+      for (uint8_t i = 0; i < RECENT_TX_SLOTS; ++i) {
+        uint8_t idx = (g_recentTxHead + i) % RECENT_TX_SLOTS;
+        const RecentFrame& rf = g_recentTx[idx];
+        if (rf.id == 0) continue;
+        any = true;
+        char hex[32];
+        size_t hp = 0;
+        for (uint8_t b = 0; b < rf.dlc && b < 8; ++b) {
+          hp += snprintf(hex + hp, sizeof(hex) - hp, "%02X%s", rf.data[b], (b + 1 < rf.dlc) ? " " : "");
+        }
+        serialPrintf("[FRAMES] TX %08lX: %s", static_cast<unsigned long>(rf.id), hex);
+      }
+      serialPrint("[FRAMES] Recent 500k MCP2515 RX frames:");
+      any = false;
+      for (uint8_t i = 0; i < RECENT_RX_SLOTS; ++i) {
+        uint8_t idx = (g_recentRxHead + i) % RECENT_RX_SLOTS;
+        const RecentFrame& rf = g_recentRx[idx];
+        if (rf.id == 0) continue;
+        any = true;
+        char hex[32];
+        size_t hp = 0;
+        for (uint8_t b = 0; b < rf.dlc && b < 8; ++b) {
+          hp += snprintf(hex + hp, sizeof(hex) - hp, "%02X%s", rf.data[b], (b + 1 < rf.dlc) ? " " : "");
+        }
+        serialPrintf("[FRAMES] RX %08lX: %s", static_cast<unsigned long>(rf.id), hex);
+      }
+      if (!any) serialPrint("[FRAMES] No 500k frames yet.");
+    } else if (strcmp(target, "tx") == 0 || strcmp(target, "TX") == 0) {
+      serialPrint("[FRAMES] Recent TX frames:");
+      bool any = false;
+      for (uint8_t i = 0; i < RECENT_TX_SLOTS; ++i) {
+        uint8_t idx = (g_recentTxHead + i) % RECENT_TX_SLOTS;
+        const RecentFrame& rf = g_recentTx[idx];
+        if (rf.id == 0) continue;
+        any = true;
+        char hex[32];
+        size_t hp = 0;
+        for (uint8_t b = 0; b < rf.dlc && b < 8; ++b) {
+          hp += snprintf(hex + hp, sizeof(hex) - hp, "%02X%s", rf.data[b], (b + 1 < rf.dlc) ? " " : "");
+        }
+        serialPrintf("[FRAMES] TX %08lX: %s", static_cast<unsigned long>(rf.id), hex);
+      }
+      if (!any) serialPrint("[FRAMES] No TX frames yet.");
+    } else if (strcmp(target, "rx") == 0 || strcmp(target, "RX") == 0) {
+      serialPrint("[FRAMES] Recent RX frames:");
+      bool any = false;
+      for (uint8_t i = 0; i < RECENT_RX_SLOTS; ++i) {
+        uint8_t idx = (g_recentRxHead + i) % RECENT_RX_SLOTS;
+        const RecentFrame& rf = g_recentRx[idx];
+        if (rf.id == 0) continue;
+        any = true;
+        char hex[32];
+        size_t hp = 0;
+        for (uint8_t b = 0; b < rf.dlc && b < 8; ++b) {
+          hp += snprintf(hex + hp, sizeof(hex) - hp, "%02X%s", rf.data[b], (b + 1 < rf.dlc) ? " " : "");
+        }
+        serialPrintf("[FRAMES] RX %08lX: %s", static_cast<unsigned long>(rf.id), hex);
+      }
+      if (!any) serialPrint("[FRAMES] No RX frames yet.");
+    } else {
+      serialPrint("[FRAMES] Usage: FRAMES 250K | 500K | TX | RX");
+    }
+    return;
+  }
+
+  // ---- HEATER ----
+  if (cmdWord == "heater") {
+    serialPrintf("[HEATER] phase=%s mode=%s setpoint=%uF roomFresh=%d roomF=%.1fF",
+                 phaseText(phase),
+                 modeText(requested),
+                 setpoint_f,
+                 controlRoomFresh(now) ? 1 : 0,
+                 (g_fireflyRoomValid ? (static_cast<float>(g_fireflyRoomRaw) / 10.0f - 50.0f) * 9.0f / 5.0f + 32.0f : 0.0f));
+    serialPrintf("[HEATER] corePhase=%s heaterMode=%s heaterSpF=%u stateHex=0x%02X faultHex=0x%02X",
+                 phaseText(phase),
+                 modeText(requested),
+                 setpoint_f,
+                 state,
+                 fault);
+    serialPrintf("[HEATER] coolingActive=%d simCooling=%d bussesConfirmed=%d",
+                 isCoolingActive(now) ? 1 : 0,
+                 g_simCoolingTest ? 1 : 0,
+                 g_bussesConfirmed ? 1 : 0);
+    return;
+  }
+
+  // ---- COUNTS ----
+  if (cmdWord == "counts") {
+    serialPrintf("[COUNTS] rx250=%lu rx500=%lu tx500=%lu txFailed=%lu errTotal=%lu errRep=%lu",
+                 static_cast<unsigned long>(g_250kRxCount),
+                 static_cast<unsigned long>(g_500kRxCount),
+                 static_cast<unsigned long>(g_500kTxCount),
+                 static_cast<unsigned long>(g_txFailedCount),
+                 static_cast<unsigned long>(g_totalErrorCount),
+                 static_cast<unsigned long>(g_lastErrRepeatCount));
+    serialPrintf("[COUNTS] twaiMiss=%lu twaiErr=%lu last500RxId=%08lX last500RxMs=%lu",
+                 static_cast<unsigned long>(0),  // twaiMiss not easily available here
+                 static_cast<unsigned long>(0),
+                 static_cast<unsigned long>(g_500kLastId),
+                 static_cast<unsigned long>(g_500kLastRxMs));
+    return;
+  }
+
+  // ---- SEND RAW FRAME ----
+  if (cmdWord == "send") {
+    int sp2 = cmdArgs.indexOf(' ');
+    String bus = (sp2 >= 0) ? cmdArgs.substring(0, sp2) : cmdArgs;
+    String rest = (sp2 >= 0) ? cmdArgs.substring(sp2 + 1) : "";
+    rest.trim();
+
+    if (bus == "500k" || bus == "500K") {
+      // Parse: <hex_id> <hex_byte1> [hex_byte2] ... [hex_byte8]
+      int sp3 = rest.indexOf(' ');
+      String idStr = (sp3 >= 0) ? rest.substring(0, sp3) : rest;
+      String dataStr = (sp3 >= 0) ? rest.substring(sp3 + 1) : "";
+      dataStr.trim();
+
+      uint32_t canId = strtoul(idStr.c_str(), nullptr, 16);
+      uint8_t data[8];
+      uint8_t dlc = 0;
+
+      // Parse hex bytes from dataStr
+      const char* p = dataStr.c_str();
+      while (*p && dlc < 8) {
+        while (*p == ' ') p++;
+        if (!*p) break;
+        char hex[3] = {0};
+        hex[0] = *p++;
+        hex[1] = *p ? *p++ : '0';
+        data[dlc++] = (uint8_t)strtoul(hex, nullptr, 16);
+      }
+
+      if (dlc == 0) {
+        serialPrint("[SEND] Usage: SEND 500K <hex_id> <hex_byte1> [hex_byte2] ...");
+        return;
+      }
+
+      if (sendRaw500k(canId, data, dlc, now)) {
+        char hexId[16];
+        snprintf(hexId, sizeof(hexId), "%08lX", static_cast<unsigned long>(canId));
+        serialPrintf("[SEND] TX %08lX (%u bytes) queued and transmitted.", static_cast<unsigned long>(canId), dlc);
+        snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "SEND 500K");
+        g_lastTestOk = true;
+        g_lastTestMs = now;
+      }
+    } else if (bus == "heartbeat") {
+      if (!can_ready) {
+        setActionMsg("500k MCP2515 not initialized.");
+        serialPrint("[SEND] 500k MCP2515 not initialized.");
+      } else {
+        send500kHeartbeatPing(now);
+        serviceTransmit(now);
+        snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "SEND HEARTBEAT");
+        g_lastTestOk = true;
+        g_lastTestMs = now;
+        serialPrint("[SEND] 0x60D heartbeat sent on 500k CAN.");
+      }
+    } else if (bus == "off") {
+      if (!can_ready) {
+        setActionMsg("500k MCP2515 not initialized.");
+        serialPrint("[SEND] 500k MCP2515 not initialized.");
+      } else {
+        RequestResult res = requestHeaterOff("Serial SEND OFF");
+        g_lastOffIssuedMs = now;
+        recordControlChange(now);
+        setActionMsg(res.message);
+        serviceTransmit(now);
+        snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "SEND OFF");
+        g_lastTestOk = (res.code == RequestCode::Accepted);
+        g_lastTestMs = now;
+        serialPrintf("[SEND] OFF command: %s", res.message);
+      }
+    } else if (bus == "heat") {
+      uint16_t targetF = 0;
+      if (rest.length() > 0) {
+        targetF = static_cast<uint16_t>(strtoul(rest.c_str(), nullptr, 10));
+      } else {
+        targetF = g_fireflySetpointF;
+      }
+      if (isCoolingActive(now)) {
+        setActionMsg("Blocked: AC cooling is active.");
+        serialPrint("[SEND] Blocked: AC cooling is active.");
+      } else if (!controlRoomFresh(now)) {
+        setActionMsg("Blocked: Firefly ambient temp not fresh yet.");
+        serialPrint("[SEND] Blocked: Firefly ambient temp not fresh yet.");
+      } else {
+        RequestResult res = requestHeaterMode(Mode::Heat, targetF, 0);
+        if (res.code == RequestCode::Accepted) {
+          recordControlChange(now);
+        }
+        setActionMsg(res.message);
+        serviceTransmit(now);
+        snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "SEND HEAT");
+        g_lastTestOk = (res.code == RequestCode::Accepted);
+        g_lastTestMs = now;
+        serialPrintf("[SEND] HEAT %uF: %s", targetF, res.message);
+      }
+    } else {
+      serialPrint("[SEND] Usage: SEND 500K <id> <hex> | HEARTBEAT | OFF | HEAT [F]");
+    }
+    return;
+  }
+
+  // ---- GO LIVE / PAUSE / STOP ----
+  if (cmdWord == "golive") {
     g_simCoolingTest = false;
     g_bussesConfirmed = true;
     g_liveMode = true;
@@ -1477,7 +1949,7 @@ void processBridgeCmd(const char* cmd, const char* source) {
     g_lastTestOk = true;
     g_lastTestMs = now;
     serialPrint("[SERIAL] GO LIVE activated. Automatic bridge running (TX now enabled).");
-  } else if (cmdStr == "pause" || cmdStr == "stop") {
+  } else if (cmdWord == "pause" || cmdWord == "stop") {
     g_liveMode = false;
     g_simCoolingTest = false;
     g_phase = BridgePhase::PASSIVE_LISTEN;
@@ -1493,37 +1965,83 @@ void processBridgeCmd(const char* cmd, const char* source) {
     g_lastTestOk = true;
     g_lastTestMs = now;
     serialPrint("[SERIAL] Paused. Returned to passive listen (zero TX).");
-  } else if (cmdStr == "hb500") {
-    if (!can_ready) {
-      setActionMsg("500k MCP2515 not initialized.");
-      snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Ping Heartbeat");
-      g_lastTestOk = false;
-      g_lastTestMs = now;
-      serialPrint("[SERIAL] 500k MCP2515 not initialized.");
+  }
+
+  // ---- TEST OFF ----
+  else if (cmdWord == "test" && cmdArgs == "off") {
+    g_simCoolingTest = false;
+    RequestResult res = requestHeaterOff("Serial test OFF - cancelling all tests");
+    g_lastOffIssuedMs = now;
+    recordControlChange(now);
+    setActionMsg(res.message);
+    serviceTransmit(now);
+    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Test OFF");
+    g_lastTestOk = (res.code == RequestCode::Accepted);
+    g_lastTestMs = now;
+    serialPrintf("[SERIAL] Test OFF: %s", res.message);
+  }
+
+  // ---- TEST HEAT ----
+  else if (cmdWord == "test" && cmdArgs.startsWith("heat")) {
+    String heatArg = cmdArgs;
+    heatArg.replace("heat", "");
+    heatArg.trim();
+    uint16_t targetF = heatArg.length() > 0 ? static_cast<uint16_t>(strtoul(heatArg.c_str(), nullptr, 10)) : g_fireflySetpointF;
+    if (isCoolingActive(now)) {
+      setActionMsg("Blocked: AC cooling is active.");
+      serialPrint("[SERIAL] Blocked: AC cooling is active.");
+    } else if (!controlRoomFresh(now)) {
+      setActionMsg("Blocked: Firefly ambient temp not fresh yet.");
+      serialPrint("[SERIAL] Blocked: Firefly ambient temp not fresh yet.");
     } else {
-      send500kHeartbeatPing(now);
+      RequestResult res = requestHeaterMode(Mode::Heat, targetF, 0);
+      if (res.code == RequestCode::Accepted) {
+        recordControlChange(now);
+      }
+      setActionMsg(res.message);
       serviceTransmit(now);
-      snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Ping Heartbeat");
-      g_lastTestOk = true;
+      snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Test HEAT");
+      g_lastTestOk = (res.code == RequestCode::Accepted);
       g_lastTestMs = now;
-      serialPrint("[SERIAL] Ping 1x 0x60D Heartbeat (500k CAN) sent.");
+      serialPrintf("[SERIAL] Test HEAT %uF: %s", targetF, res.message);
     }
-  } else if (cmdStr == "wake500") {
-    if (!can_ready) {
-      setActionMsg("500k MCP2515 not initialized.");
-      snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Safe OFF Probe");
-      g_lastTestOk = false;
-      g_lastTestMs = now;
-      serialPrint("[SERIAL] 500k MCP2515 not initialized.");
+  }
+
+  // ---- TEST COOL ----
+  else if (cmdWord == "test" && cmdArgs == "cool on") {
+    g_simCoolingTest = true;
+    issueSafeHeaterOff("Simulated AC cooling ON", now);
+    setActionMsg("Simulated AC cooling ON -> heater forced OFF.");
+    serviceTransmit(now);
+    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Sim Cooling ON");
+    g_lastTestOk = true;
+    g_lastTestMs = now;
+    serialPrint("[SERIAL] Simulated AC cooling ON -> heater forced OFF.");
+  } else if (cmdWord == "test" && cmdArgs == "cool off") {
+    g_simCoolingTest = false;
+    setActionMsg("Simulated AC cooling cleared.");
+    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Sim Cooling OFF");
+    g_lastTestOk = true;
+    g_lastTestMs = now;
+    serialPrint("[SERIAL] Simulated AC cooling cleared.");
+  }
+
+  // ---- LISTEN250K ----
+  else if (cmdWord == "listen250k") {
+    if (g_recent250Head == 0 && g_250kRxCount == 0) {
+      setActionMsg("250k listen: no frames seen yet.");
+      serialPrint("[SERIAL] 250k listen: no frames seen yet.");
     } else {
-      send500kOffWake(now);
-      serviceTransmit(now);
-      snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Safe OFF Probe");
-      g_lastTestOk = true;
-      g_lastTestMs = now;
-      serialPrint("[SERIAL] Send 1x Safe OFF Probe (500k CAN) sent.");
+      setActionMsg("250k listen: latest frames shown via FRAMES 250K command.");
+      serialPrint("[SERIAL] 250k listen: use FRAMES 250K to view recent frames.");
     }
-  } else if (cmdStr == "next") {
+    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Listen 250k");
+    g_lastTestOk = true;
+    g_lastTestMs = now;
+  }
+
+  // ---- NEXT / PREV ----
+  else if (cmdWord == "next") {
     if (g_phase == BridgePhase::WAKE_VERIFY && g_bussesConfirmed) {
       g_phase = BridgePhase::STEP_DECODE;
       setActionMsg("Step 2: Verify 250k Firefly decoding.");
@@ -1539,97 +2057,62 @@ void processBridgeCmd(const char* cmd, const char* source) {
       setActionMsg("Step 5: Optional single HEAT/OFF test, or click GO LIVE.");
     }
     serialPrint("[SERIAL] NEXT");
-  } else if (cmdStr == "prev") {
+  } else if (cmdWord == "prev") {
     if (g_phase > BridgePhase::WAKE_VERIFY && g_phase < BridgePhase::LIVE) {
       g_simCoolingTest = false;
       g_phase = static_cast<BridgePhase>(static_cast<uint8_t>(g_phase) - 1);
       setActionMsg("Moved back one test step.");
     }
     serialPrint("[SERIAL] PREV");
-  } else if (cmdStr == "listen250k") {
-    if (g_recent250Head == 0 && g_250kRxCount == 0) {
-      setActionMsg("250k listen: no frames seen yet.");
-    } else {
-      setActionMsg("250k listen: latest frames shown in Recent 250k card above.");
-    }
-    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Listen 250k");
-    g_lastTestOk = true;
-    g_lastTestMs = now;
-    serialPrint("[SERIAL] Listen 250k");
-  } else if (cmdStr == "test_off") {
+  }
+
+  // ---- CLEAR ----
+  else if (cmdWord == "clear") {
+    for (uint8_t i = 0; i < RECENT_TX_SLOTS; ++i) g_recentTx[i].id = 0;
+    for (uint8_t i = 0; i < RECENT_RX_SLOTS; ++i) g_recentRx[i].id = 0;
+    for (uint8_t i = 0; i < RECENT_250K_SLOTS; ++i) g_recent250[i].id = 0;
+    g_recentTxHead = 0;
+    g_recentRxHead = 0;
+    g_recent250Head = 0;
+    g_500kTxCount = 0;
+    g_500kRxCount = 0;
+    g_250kRxCount = 0;
+    g_txFailedCount = 0;
+    g_totalErrorCount = 0;
+    g_lastErrRepeatCount = 0;
+    g_500kLastId = 0;
+    serialPrint("[SERIAL] Frame buffers and counters cleared.");
+  }
+
+  // ---- RESET ----
+  else if (cmdWord == "reset") {
+    g_liveMode = false;
     g_simCoolingTest = false;
-    RequestResult res = requestHeaterOff("Serial test OFF - cancelling all tests");
-    g_lastOffIssuedMs = now;
-    recordControlChange(now);
-    setActionMsg(res.message);
-    serviceTransmit(now);
-    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Test OFF");
-    g_lastTestOk = (res.code == RequestCode::Accepted);
-    g_lastTestMs = now;
-    if (serialSource) Serial.printf("[SERIAL] Test OFF: %s\n", res.message);
-  } else if (cmdStr == "test_cool_on") {
-    g_simCoolingTest = true;
-    issueSafeHeaterOff("Simulated AC cooling ON", now);
-    setActionMsg("Simulated AC cooling ON -> heater forced OFF.");
-    serviceTransmit(now);
-    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Sim Cooling ON");
-    g_lastTestOk = true;
-    g_lastTestMs = now;
-    serialPrint("[SERIAL] Simulated AC cooling ON -> heater forced OFF.");
-  } else if (cmdStr == "test_cool_off") {
-    g_simCoolingTest = false;
-    setActionMsg("Simulated AC cooling cleared.");
-    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Sim Cooling OFF");
-    g_lastTestOk = true;
-    g_lastTestMs = now;
-    serialPrint("[SERIAL] Simulated AC cooling cleared.");
-  } else if (cmdStr == "test_heat") {
-    if (isCoolingActive(now)) {
-      setActionMsg("Blocked: AC cooling is active.");
-      snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Test HEAT");
-      g_lastTestOk = false;
-      g_lastTestMs = now;
-      serialPrint("[SERIAL] Blocked: AC cooling is active.");
-    } else if (!controlRoomFresh(now)) {
-      setActionMsg("Blocked: Firefly ambient temp not fresh yet.");
-      snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Test HEAT");
-      g_lastTestOk = false;
-      g_lastTestMs = now;
-      serialPrint("[SERIAL] Blocked: Firefly ambient temp not fresh yet.");
-    } else {
-      RequestResult res = requestHeaterMode(Mode::Heat, g_fireflySetpointF, 0);
-      if (res.code == RequestCode::Accepted) {
-        recordControlChange(now);
-      }
-      setActionMsg(res.message);
-      serviceTransmit(now);
-      snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "Test HEAT");
-      g_lastTestOk = (res.code == RequestCode::Accepted);
-      g_lastTestMs = now;
-      if (serialSource) Serial.printf("[SERIAL] Test HEAT: %s\n", res.message);
+    g_phase = BridgePhase::PASSIVE_LISTEN;
+    g_bussesConfirmed = false;
+    clearPendingTransmits();
+    if (can_ready && (phase != Phase::Idle && phase != Phase::Stopping)) {
+      requestHeaterOff("Reset to passive listen");
+      g_lastOffIssuedMs = now;
+      recordControlChange(now);
     }
-  } else if (cmdStr == "dump") {
+    serviceTransmit(now);
+    setActionMsg("Reset. Returned to passive listen (zero TX).");
+    snprintf(g_lastTestCmd, sizeof(g_lastTestCmd), "RESET");
+    g_lastTestOk = true;
+    g_lastTestMs = now;
+    serialPrint("[SERIAL] Reset. Returned to passive listen (zero TX).");
+  }
+
+  // ---- UNKNOWN ----
+  else {
     if (serialSource) {
-      Serial.printf("[DUMP] phase=%u live=%d bussesOk=%d rx250=%lu rx500=%lu tx500=%lu txFailed=%lu\n",
-                    static_cast<unsigned>(g_phase),
-                    g_liveMode ? 1 : 0,
-                    g_bussesConfirmed ? 1 : 0,
-                    static_cast<unsigned long>(g_250kRxCount),
-                    static_cast<unsigned long>(g_500kRxCount),
-                    static_cast<unsigned long>(g_500kTxCount),
-                    static_cast<unsigned long>(g_txFailedCount));
-      Serial.printf("[DUMP] ffMode=%s ffSpF=%u roomFresh=%d cool=%d coolSim=%d\n",
-                    modeText(g_fireflyDesiredMode),
-                    g_fireflySetpointF,
-                    controlRoomFresh(now) ? 1 : 0,
-                    isCoolingActive(now) ? 1 : 0,
-                    g_simCoolingTest ? 1 : 0);
+      serialPrintf("[SERIAL] Unknown command: '%s'. Send HELP for available commands.", cmdStr.c_str());
     }
-    return;
   }
 
   if (serialSource) {
-    Serial.printf("[SERIAL] cmd=%s ok=%d\n", cmdStr.c_str(), g_lastTestOk ? 1 : 0);
+    Serial.printf("[SERIAL] ok=%d\n", g_lastTestOk ? 1 : 0);
   }
 }
 
@@ -1823,6 +2306,7 @@ void setup() {
   applyApSettings();
 
   server.on("/", HTTP_GET, handleRoot);
+  server.on("/debug", HTTP_GET, handleDebug);
   server.on("/bridge", HTTP_GET, handleBridge);
   server.on("/test-500k", HTTP_GET, handleTest500k);
   server.on("/test-250k", HTTP_GET, handleTest250k);

@@ -48,6 +48,7 @@ newline-terminated, case-insensitive):
 
 | Command | Action |
 |---------|--------|
+| `DEBUG ON/OFF` | Toggle serial debug mode (default ON until final release) |
 | `HELP` | Print available commands |
 | `STATUS` | Print bridge status (phase, live mode, counts, errors) |
 | `GO LIVE` / `GOLIVE` | Activate continuous bridge TX (skip tests) |
@@ -65,18 +66,23 @@ newline-terminated, case-insensitive):
 | `SIM COOL ON` / `SIM COOL OFF` | Toggle simulated cooling override |
 
 Each command prints `[SERIAL] ...` confirmation and `ok=1/0` result. Web UI
-(`/api/action?cmd=...`) uses the same command handler.
+(`/api/action?cmd=...`) uses the same command handler. Debug mode defaults to ON
+until final release; serial commands require debug mode ON (except `DEBUG` and
+`HELP` which always work). A hidden `/debug` page (orphan, not in nav) reflects
+debug state but commands are sent via USB Serial Monitor.
 
 ## SoftAP Web Commissioning UI
 
-All pages link back to Home (`/`). No page is orphaned.
+All pages link back to Home (`/`). The only orphan page is `/debug` (hidden,
+documented in notes only). All other pages are linked from nav rows.
 
 - **Home (`/`)** — Landing page with single-row overall status (Phase, Bridge TX,
   250k RX/TX, 500k RX/TX, Errors) and large buttons to open Bridge UI, Settings,
   500k Test Page, and 250k Test Page.
-- **Bridge UI (`/bridge`)** — Main control page with test buttons, GO LIVE /
-  STOP LIVE, telemetry, recent frames, commissioning steps. Test buttons disabled
-  when bridge is LIVE.
+- **Bridge UI (`/bridge`)** — Main control page with Heater Status (500k
+  MCP2515) and Firefly Status (250k TWAI) boxes, GO LIVE / STOP LIVE,
+  telemetry, recent frames, commissioning steps. No test buttons here —
+  test buttons live only on /test-500k and /test-250k.
 - **Settings (`/settings`)** — Change Wi-Fi AP name (SSID) and password
   (saved in ESP32 NVS via `Preferences`). Home link at top.
 - **500k Test Page (`/test-500k`)** — All 500k test buttons with last test

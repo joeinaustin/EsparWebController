@@ -856,21 +856,28 @@ Transmission stops when:
 - Status badge shows "LIVE BRIDGE" or "IDLE" in the top bar.
 
 ### Web UI Layout
-All pages link back to Home (`/`). No page is orphaned.
+All pages link back to Home (`/`). The only orphan page is `/debug` (hidden,
+documented in notes only). All other pages are linked from nav rows.
 
 1. **Home (`/`)** — Landing page with single-row overall status (Phase, Bridge TX,
    250k RX/TX, 500k RX/TX, Errors) and large buttons to open Bridge UI, Settings,
    500k Test Page, and 250k Test Page.
 2. **Bridge UI (`/bridge`)** — Main control page:
    - Sticky top bar — Phase badge, 250k/500k RX counts, GO LIVE / STOP LIVE
-     toggle, Home link, Settings link
+     toggle, Home link, Back link
+   - **Heater Status (500k MCP2515) box** — Phase, Mode, Setpoint, State,
+     Fault, Cooling Active, Sim Cooling, Settle Remaining, 500k RX/TX,
+     Failed TX, Last 500k ID, TWAI Miss/Err
+   - **Firefly Status (250k TWAI Listen-Only) box** — Mode, Setpoint,
+     Ambient Temp, Ambient Fresh, Mode/Setpoint/Ambient Last Updated,
+     Last 250k Frame, 250k RX Count, TWAI Miss/Err
    - Live Telemetry card — 250k Firefly RX, 500k Heater RX/TX, Firefly command,
      ambient temp, heater core state, settle/cool status
-   - Test Controls card — Test buttons disabled when bridge is LIVE
    - Commissioning Step card — Current step title and description
    - Recent 250k Firefly Frames card — TWAI listen-only frames decoded with DGN
    - Sent Test / Control Frames card — TX frames sent via MCP2515
    - Status badge shows "LIVE BRIDGE" or "IDLE" in the top bar.
+   - No test buttons on this page — test buttons live only on /test-500k and /test-250k.
 3. **Settings (`/settings`)** — Change Wi-Fi AP name (SSID) and password.
    Saved in ESP32 NVS and persists across reboots. Home link at top.
 4. **500k Test Page (`/test-500k`)** — All 500k test buttons (Ping Heartbeat,
@@ -1013,12 +1020,16 @@ See `fireflybridge/HANDOFF_FIREFLY_TWAI.md` and
    follows the same structure as the known-good version.
 
 4. **Could not implement serial GO LIVE.** RESOLVED: Serial command interface is
-   now implemented. `loop()` reads newline-terminated commands from Serial and
-   dispatches them through `processBridgeCmd(cmd, "serial")`. Supported commands:
-   HELP, STATUS, GO LIVE/GOLIVE, PAUSE/STOP, HB500, WAKE500, TEST OFF,
-   TEST HEAT [F], TEST COOL ON/OFF, LISTEN250K, NEXT, PREV, DUMP,
-   SIM COOL ON/OFF. Each command prints `[SERIAL] ...` confirmation and
-   `ok=1/0` result. Web UI (`/api/action?cmd=...`) uses the same handler.
+    now implemented. `loop()` reads newline-terminated commands from Serial and
+    dispatches them through `processBridgeCmd(cmd, "serial")`. Debug mode defaults
+    to ON until final release; serial commands require debug mode ON (except
+    `DEBUG` and `HELP` which always work). Supported commands: DEBUG ON/OFF,
+    HELP, STATUS, GO LIVE/GOLIVE, PAUSE/STOP, HB500, WAKE500, TEST OFF,
+    TEST HEAT [F], TEST COOL ON/OFF, LISTEN250K, NEXT, PREV, DUMP,
+    SIM COOL ON/OFF. Each command prints `[SERIAL] ...` confirmation and
+    `ok=1/0` result. Web UI (`/api/action?cmd=...`) uses the same handler.
+    A hidden `/debug` page (orphan, not in nav) reflects debug state but
+    commands are sent via USB Serial Monitor.
 
 ## Remaining items
 
